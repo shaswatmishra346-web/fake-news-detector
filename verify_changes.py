@@ -342,6 +342,59 @@ def test_domains_multilingual_transformer_and_extension():
         assert (root / "extension" / manifest["icons"][size]).exists()
 
 
+def test_groq_model_fallback_and_readonly_feedback():
+    import os
+    from unittest.mock import MagicMock, patch
+    from pathlib import Path
+    import app as vs
+
+    # 1. Verify read-only primary feedback path falls back cleanly (HTTP 200, never 500)
+    client = vs.app.test_client()
+    orig_open = open
+
+    def mock_open(path, *args, **kwargs):
+        if str(path) == str(vs.FEEDBACK_LOG_PATH):
+            raise OSError(30, "Read-only file system")
+        return orig_open(path, *args, **kwargs)
+
+    with patch("builtins.open", side_effect=mock_open):
+        resp = client.post(
+            "/api/feedback",
+            json={"vote": "agree", "label": "REAL", "confidence": 0.9, "engine": "ml", "snippet": "ro test"},
+        )
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert data["success"] is True
+        assert data["persisted"] in ("temp", "log")
+
+    # 2. Verify deprecated Groq model (404 / model_decommissioned) falls back to active model
+    decomm_resp = MagicMock()
+    decomm_resp.status_code = 404
+    decomm_resp.json.return_value = {"error": {"code": "model_decommissioned"}}
+
+    ok_resp = MagicMock()
+    ok_resp.status_code = 200
+    ok_resp.raise_for_status.return_value = None
+    ok_resp.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": '{"label": "REAL", "confidence": 0.88, "reasoning": "Fallback model succeeded."}'
+                }
+            }
+        ]
+    }
+
+    with patch.dict(os.environ, {"GROQ_API_KEY": "gsk_test_key", "GROQ_MODEL": "llama-3.3-70b-versatile"}):
+        with patch("app.requests.post", side_effect=[decomm_resp, ok_resp]) as mocked_post:
+            res, err = vs.predict_news_llm("Reuters reports officials held rates steady.")
+            assert err is None
+            assert res is not None
+            assert res["label"] == "REAL"
+            assert res["model"] == "openai/gpt-oss-20b"
+            assert mocked_post.call_count == 2
+
+
 def test_no_fake_real_fallback_when_both_unavailable():
     import app as vs
 
@@ -376,6 +429,7 @@ def main():
         ("Language detection, cues & claims", test_language_cues_and_claims),
         ("Domains, multilingual, transformer & extension", test_domains_multilingual_transformer_and_extension),
         ("Feedback endpoint & local log", test_feedback_endpoint),
+        ("Groq model fallback & read-only feedback", test_groq_model_fallback_and_readonly_feedback),
         ("No fabricated REAL/50% fallback", test_no_fake_real_fallback_when_both_unavailable),
     ]
 

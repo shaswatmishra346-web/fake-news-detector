@@ -40,7 +40,7 @@
 **Verascope** is an open-source **News Verification Desk** built with Flask and vanilla HTML/CSS/JavaScript. Paste a headline, article, or public URL to receive a structured credibility dossier instead of a black-box score:
 
 - Works **100% offline out of the box** using the bundled `LogisticRegression` classifier and 50,000-term `TfidfVectorizer`.
-- Optionally pairs with **Groq LLM reasoning** (`llama-3.3-70b-versatile`) and a **Hugging Face transformer engine** (`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`) for stronger semantic accuracy and **native multilingual analysis without pre-translation**.
+- Optionally pairs with **Groq LLM reasoning** (`openai/gpt-oss-120b`) and a **Hugging Face transformer engine** (`MoritzLaurer/mDeBERTa-v3-base-mnli-xnli`) for stronger semantic accuracy and **native multilingual analysis without pre-translation**.
 - **Never fabricates fallback verdicts** — missing keys or upstream failures fall back transparently to the local ML score (or return HTTP `503` if no engine is available).
 
 ---
@@ -55,7 +55,7 @@
 | **Native Multilingual Support** | Detects 13 non-Latin scripts (`hi`, `bn`, `pa`, `gu`, `ta`, `te`, `kn`, `ml`, `ar`, `ru`, `zh`, `ja`, `ko`) plus `es`, `fr`, `de`, and `pt`; adds multilingual urgency cues and routes non-English text natively to Groq LLM or `mDeBERTa-v3`. |
 | **SSRF-Safe URL Extraction** | Validates public `http(s)` hosts across every redirect hop, blocks loopback/private/link-local IPs, caps downloads at 2 MB, and parses pre-fetched HTML via `newspaper3k` with a boilerplate-stripped `BeautifulSoup` fallback. |
 | **Key Claims & Fact-Check Lookup** | Extracts verifiable sentences with one-click lateral search links (**Fact Check Explorer**, **Reuters**, **Alt News**) and optionally queries the **Google Fact Check Tools API**. |
-| **Follow-Up Consultation Bot** | Grounded `/api/chat` assistant (`llama-3.1-8b-instant`) that explains the fixed verdict, summarizes claims, and suggests manual verification steps. |
+| **Follow-Up Consultation Bot** | Grounded `/api/chat` assistant (`openai/gpt-oss-20b`) that explains the fixed verdict, summarizes claims, and suggests manual verification steps. |
 | **Export, Print & Feedback** | Copy a Markdown summary, download a `.md` dossier, print with `@media print` styling, keep filterable history in `localStorage`, and log `Looks right` / `Seems wrong` feedback locally to `feedback_log.jsonl`. |
 | **One-Click Browser Extension** | Manifest V3 extension (`extension/`) for Chrome, Edge, and Brave with popup checks and a right-click context menu. |
 
@@ -71,7 +71,7 @@ flowchart LR
     API -->|Text mode| ANALYZE
     ANALYZE --> ML[Local TF-IDF + LogisticRegression]
     ANALYZE --> TR[Optional Transformer / mDeBERTa-v3]
-    ANALYZE --> LLM[Optional Groq Llama 3.3]
+    ANALYZE --> LLM[Optional Groq gpt-oss-120b]
     ANALYZE --> FC[Optional Google Fact Check API]
     ML & TR & LLM & FC --> DOSSIER[Structured Verification Dossier]
     DOSSIER --> CHAT[Optional /api/chat Consultation Bot]
@@ -100,8 +100,8 @@ Open **http://127.0.0.1:5000** in your browser.
 | Variable | Purpose | Default |
 |---|---|---|
 | `GROQ_API_KEY` | Enables hybrid LLM reasoning, native multilingual analysis, and `/api/chat` | _(optional)_ |
-| `GROQ_MODEL` | Groq model used for article analysis | `llama-3.3-70b-versatile` |
-| `GROQ_CHAT_MODEL` | Groq model used for follow-up chat | `llama-3.1-8b-instant` |
+| `GROQ_MODEL` | Groq model used for article analysis | `openai/gpt-oss-120b` |
+| `GROQ_CHAT_MODEL` | Groq model used for follow-up chat | `openai/gpt-oss-20b` |
 | `GOOGLE_FACT_CHECK_API_KEY` | Enables live published fact-check lookups | _(optional)_ |
 | `VERASCOPE_USE_TRANSFORMER` | Enable local Hugging Face transformer engine (`true`/`false`) | `false` |
 | `VERASCOPE_TRANSFORMER_MODEL` | HF model name or local fine-tuned checkpoint path | `MoritzLaurer/mDeBERTa-v3-base-mnli-xnli` |

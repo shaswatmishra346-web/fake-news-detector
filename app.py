@@ -97,8 +97,20 @@ def get_groq_api_key() -> str:
     return key
 
 
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+FALLBACK_GROQ_MODELS = ["openai/gpt-oss-20b"]
+
+
 def get_groq_model() -> str:
-    return os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip() or "llama-3.3-70b-versatile"
+    return os.environ.get("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
+
+
+def _groq_model_candidates(primary: str):
+    seen = set()
+    for name in [primary, *FALLBACK_GROQ_MODELS]:
+        if name and name not in seen:
+            seen.add(name)
+            yield name
 
 
 # ----------------------------
@@ -349,42 +361,71 @@ def predict_news_llm(text: str, language_label: str = "English", domain_label: s
         '"reasoning": "<concise 1-2 sentence explanation>"}'
     )
 
-    try:
-        resp = requests.post(
-            GROQ_API_URL,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": get_groq_model(),
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.2,
-                "max_tokens": 300,
-                "response_format": {"type": "json_object"},
-            },
-            timeout=20,
-        )
-        if resp.status_code == 401:
-            logger.warning("Groq API rejected credentials (401)")
-            return None, "Groq API key was rejected; showing local ML analysis only."
-        if resp.status_code == 429:
-            logger.warning("Groq API rate limited (429)")
-            return None, "Groq API rate limit reached; showing local ML analysis only."
-        resp.raise_for_status()
-        payload = resp.json()
-        raw = payload["choices"][0]["message"]["content"]
-        if not isinstance(raw, str) or not raw.strip():
-            raise ValueError("Empty response from Groq.")
-    except requests.exceptions.Timeout:
-        logger.warning("Groq API request timed out during prediction")
-        return None, "AI reasoning timed out; showing local ML analysis only."
-    except requests.exceptions.RequestException as exc:
-        logger.warning("Groq API request failed: %s", exc)
-        return None, "AI reasoning service is temporarily unreachable; showing local ML analysis only."
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        logger.warning("Unexpected Groq API payload: %s", exc)
-        return None, "AI reasoning returned an unreadable response; showing local ML analysis only."
+    primary_model = get_groq_model()
+    last_error_note = "AI reasoning service is temporarily unreachable; showing local ML analysis only."
+    raw = None
+    used_model = primary_model
+
+    for model_name in _groq_model_candidates(primary_model):
+        body = {
+            "model": model_name,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.2,
+            "max_tokens": 600,
+            "response_format": {"type": "json_object"},
+        }
+        if "gpt-oss" in model_name.lower():
+            body["reasoning_effort"] = "low"
+
+        try:
+            resp = requests.post(
+                GROQ_API_URL,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+                timeout=20,
+            )
+            if resp.status_code == 401:
+                logger.warning("Groq API rejected credentials (401)")
+                return None, "Groq API key was rejected (HTTP 401); showing local ML analysis only."
+            if resp.status_code == 429:
+                logger.warning("Groq API rate limited (429)")
+                return None, "Groq API rate limit reached (HTTP 429); showing local ML analysis only."
+            if resp.status_code in (400, 404):
+                err_code = ""
+                try:
+                    err_obj = resp.json().get("error") or {}
+                    err_code = str(err_obj.get("code") or err_obj.get("type") or "").strip()
+                except ValueError:
+                    pass
+                logger.warning("Groq API %s for model %s (code=%s)", resp.status_code, model_name, err_code)
+                if err_code in ("model_decommissioned", "model_not_found") or resp.status_code == 404:
+                    last_error_note = f"Configured Groq model ({model_name}) is unavailable; showing local ML analysis only."
+                    continue
+                return None, f"AI reasoning request rejected (HTTP {resp.status_code}); showing local ML analysis only."
+
+            resp.raise_for_status()
+            payload = resp.json()
+            content = payload["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Empty response from Groq.")
+            raw = content
+            used_model = model_name
+            break
+        except requests.exceptions.Timeout:
+            logger.warning("Groq API request timed out during prediction (%s)", model_name)
+            return None, "AI reasoning timed out; showing local ML analysis only."
+        except requests.exceptions.RequestException as exc:
+            logger.warning("Groq API request failed (%s): %s", model_name, exc)
+            return None, "AI reasoning service is temporarily unreachable; showing local ML analysis only."
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            logger.warning("Unexpected Groq API payload (%s): %s", model_name, exc)
+            return None, "AI reasoning returned an unreadable response; showing local ML analysis only."
+
+    if raw is None:
+        return None, last_error_note
 
     try:
         parsed = _parse_json_object(raw)
@@ -406,7 +447,7 @@ def predict_news_llm(text: str, language_label: str = "English", domain_label: s
             "real_probability": round(real_prob, 4),
             "fake_probability": round(1.0 - real_prob, 4),
             "reasoning": reasoning,
-            "model": get_groq_model(),
+            "model": used_model,
         }, None
     except (json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
         logger.warning("Could not parse Groq JSON verdict: %s", exc)
@@ -886,14 +927,32 @@ def api_feedback():
         "note": note,
     }
 
-    try:
-        with open(FEEDBACK_LOG_PATH, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except OSError:
-        logger.exception("Failed to write feedback log")
-        return jsonify({"success": False, "error": "Could not save feedback right now."}), 500
+    persisted = "log"
+    line = json.dumps(record, ensure_ascii=False)
+    for target_path, label in (
+        (FEEDBACK_LOG_PATH, "disk"),
+        (Path("/tmp/feedback_log.jsonl"), "temp"),
+    ):
+        try:
+            with open(target_path, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+            persisted = label
+            break
+        except OSError:
+            continue
 
-    return jsonify({"success": True, "message": "Feedback recorded locally. Thank you!"})
+    if persisted != "disk":
+        logger.info("FEEDBACK_EVENT %s", line)
+
+    return jsonify({
+        "success": True,
+        "message": (
+            "Feedback recorded locally. Thank you!"
+            if persisted == "disk"
+            else "Feedback received and logged. Thank you!"
+        ),
+        "persisted": persisted,
+    })
 
 
 @app.route("/health")
@@ -914,7 +973,7 @@ def health_check():
     return jsonify({
         "status": "healthy" if engine_mode != "unavailable" else "degraded",
         "timestamp": time.time(),
-        "version": "2.2.0",
+        "version": "2.2.1",
         "ml_model_loaded": ml_ready,
         "groq_configured": groq_ready,
         "fact_check_configured": fact_check_ready,

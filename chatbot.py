@@ -52,8 +52,20 @@ def get_groq_api_key() -> str:
     return key
 
 
+DEFAULT_CHAT_MODEL = "openai/gpt-oss-20b"
+FALLBACK_CHAT_MODELS = ["openai/gpt-oss-120b"]
+
+
 def get_chat_model() -> str:
-    return os.environ.get("GROQ_CHAT_MODEL", "llama-3.1-8b-instant").strip() or "llama-3.1-8b-instant"
+    return os.environ.get("GROQ_CHAT_MODEL", DEFAULT_CHAT_MODEL).strip() or DEFAULT_CHAT_MODEL
+
+
+def _chat_model_candidates(primary: str):
+    seen = set()
+    for name in [primary, *FALLBACK_CHAT_MODELS]:
+        if name and name not in seen:
+            seen.add(name)
+            yield name
 
 
 def _engine_description(engine: str) -> str:
@@ -177,54 +189,80 @@ def api_chat():
         reasoning=reasoning,
     )
 
-    try:
-        resp = requests.post(
-            GROQ_API_URL,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": get_chat_model(),
-                "messages": messages,
-                "temperature": 0.4,
-                "max_tokens": 500,
-            },
-            timeout=20,
-        )
-        if resp.status_code == 401:
-            logger.warning("Groq API rejected credentials for chat (401)")
-            return jsonify({
-                "success": False,
-                "error": "The configured GROQ_API_KEY was rejected. Check your key and restart."
-            }), 502
-        if resp.status_code == 429:
-            logger.warning("Groq API rate limited chat (429)")
-            return jsonify({
-                "success": False,
-                "error": "Groq API rate limit reached. Wait a moment and try again."
-            }), 429
-        resp.raise_for_status()
-        payload = resp.json()
-        reply = payload["choices"][0]["message"]["content"].strip()
-        if not reply:
-            raise ValueError("Empty reply")
-        return jsonify({"success": True, "chatbot_reply": reply})
+    primary_model = get_chat_model()
+    for model_name in _chat_model_candidates(primary_model):
+        body = {
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.4,
+            "max_tokens": 900,
+        }
+        if "gpt-oss" in model_name.lower():
+            body["reasoning_effort"] = "low"
 
-    except requests.exceptions.Timeout:
-        return jsonify({
-            "success": False,
-            "error": "The assistant took too long to respond. Please try again."
-        }), 504
-    except requests.exceptions.RequestException as exc:
-        logger.warning("Groq chat request error: %s", exc)
-        return jsonify({
-            "success": False,
-            "error": "Could not reach the assistant service right now. Please try again."
-        }), 502
-    except (KeyError, IndexError, TypeError, ValueError) as exc:
-        logger.warning("Unexpected Groq chat payload: %s", exc)
-        return jsonify({
-            "success": False,
-            "error": "Unexpected response from the assistant service."
-        }), 502
+        try:
+            resp = requests.post(
+                GROQ_API_URL,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json=body,
+                timeout=20,
+            )
+            if resp.status_code == 401:
+                logger.warning("Groq API rejected credentials for chat (401)")
+                return jsonify({
+                    "success": False,
+                    "error": "The configured GROQ_API_KEY was rejected (HTTP 401). Check your key and restart."
+                }), 502
+            if resp.status_code == 429:
+                logger.warning("Groq API rate limited chat (429)")
+                return jsonify({
+                    "success": False,
+                    "error": "Groq API rate limit reached (HTTP 429). Wait a moment and try again."
+                }), 429
+            if resp.status_code in (400, 404):
+                err_code = ""
+                try:
+                    err_obj = resp.json().get("error") or {}
+                    err_code = str(err_obj.get("code") or err_obj.get("type") or "").strip()
+                except ValueError:
+                    pass
+                logger.warning("Groq chat %s for model %s (code=%s)", resp.status_code, model_name, err_code)
+                if err_code in ("model_decommissioned", "model_not_found") or resp.status_code == 404:
+                    continue
+                return jsonify({
+                    "success": False,
+                    "error": f"Assistant request was rejected (HTTP {resp.status_code})."
+                }), 502
+
+            resp.raise_for_status()
+            payload = resp.json()
+            reply = payload["choices"][0]["message"]["content"].strip()
+            if not reply:
+                raise ValueError("Empty reply")
+            return jsonify({"success": True, "chatbot_reply": reply, "model": model_name})
+
+        except requests.exceptions.Timeout:
+            return jsonify({
+                "success": False,
+                "error": "The assistant took too long to respond. Please try again."
+            }), 504
+        except requests.exceptions.RequestException as exc:
+            logger.warning("Groq chat request error (%s): %s", model_name, exc)
+            return jsonify({
+                "success": False,
+                "error": "Could not reach the assistant service right now. Please try again."
+            }), 502
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            logger.warning("Unexpected Groq chat payload (%s): %s", model_name, exc)
+            return jsonify({
+                "success": False,
+                "error": "Unexpected response from the assistant service."
+            }), 502
+
+    return jsonify({
+        "success": False,
+        "error": f"Configured Groq chat model ({primary_model}) is unavailable. Update GROQ_CHAT_MODEL in your environment."
+    }), 502

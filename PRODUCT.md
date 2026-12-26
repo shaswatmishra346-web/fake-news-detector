@@ -16,7 +16,7 @@ Verascope is a Flask-based fake news detection desk that combines a local scikit
 
 ## Positioning
 
-A transparent dual-engine verification desk rather than a black-box verdict box: every prediction runs the bundled local ML classifier (with top weighted TF-IDF lexical terms exposed even offline), optionally pairs it with Groq LLM reasoning (`llama-3.3-70b-versatile`) when `GROQ_API_KEY` is configured, and offers a constrained follow-up consultation assistant (`llama-3.1-8b-instant`) grounded in the fixed verdict.
+A transparent dual-engine verification desk rather than a black-box verdict box: every prediction runs the bundled local ML classifier (with top weighted TF-IDF lexical terms exposed even offline), optionally pairs it with Groq LLM reasoning (`openai/gpt-oss-120b`) when `GROQ_API_KEY` is configured, and offers a constrained follow-up consultation assistant (`openai/gpt-oss-20b`) grounded in the fixed verdict.
 
 ## Operating Context
 
