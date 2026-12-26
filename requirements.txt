@@ -11,3 +11,4 @@ requests>=2.31
 nltk>=3.8
 python-dotenv>=1.0
 flask-limiter>=3.7
+pillow>=10.0

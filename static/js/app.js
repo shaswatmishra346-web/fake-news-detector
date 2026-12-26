@@ -36,6 +36,15 @@
             response:
                 '{\n  "success": true,\n  "label": "REAL",\n  "confidence": 0.87,\n  "engine": "ml",\n  "title": "Extracted article headline",\n  "source_url": "https://example.com/news/article",\n  "extracted_text": "First 3,000 characters...",\n  "cues": { "sensational_score": 0, "sensational_level": "Low" },\n  "key_claims": ["..."]\n}'
         },
+        "predict-media": {
+            desc: "Inspect an uploaded photo, screenshot, or up to 4 extracted video keyframes (EXIF/metadata + Groq Vision OCR/cues + text verification).",
+            curl:
+                'curl -X POST http://localhost:5000/api/predict-media \\\n  -H "Content-Type: application/json" \\\n  -d \'{"media_kind": "screenshot", "images": ["data:image/jpeg;base64,..."], "caption": "Optional claim"}\'',
+            request:
+                '{\n  "media_kind": "photo" | "screenshot" | "video",\n  "images": ["data:image/jpeg;base64,..."],\n  "caption": "Optional accompanying claim...",\n  "filename": "screenshot.png"\n}',
+            response:
+                '{\n  "success": true,\n  "label": "FAKE",\n  "confidence": 0.82,\n  "engine": "vision-hybrid",\n  "media": {\n    "kind": "screenshot",\n    "ocr_text": "...",\n    "visual_summary": "...",\n    "visual_flags": ["..."],\n    "primary": { "width": 1080, "height": 1920, "exif_present": false }\n  }\n}'
+        },
         chat: {
             desc: "Ask follow-up questions about an already-computed verdict. Requires GROQ_API_KEY on the server.",
             curl:
@@ -73,7 +82,8 @@
         historyFilter: "ALL",
         historyQuery: "",
         isAnalyzing: false,
-        isChatting: false
+        isChatting: false,
+        media: null
     };
 
     const el = {
@@ -87,10 +97,20 @@
 
         tabText: document.getElementById("tab-text"),
         tabUrl: document.getElementById("tab-url"),
+        tabMedia: document.getElementById("tab-media"),
         panelText: document.getElementById("panel-text"),
         panelUrl: document.getElementById("panel-url"),
+        panelMedia: document.getElementById("panel-media"),
         textInput: document.getElementById("claim-text-input"),
         urlInput: document.getElementById("claim-url-input"),
+        mediaDropzone: document.getElementById("media-dropzone"),
+        mediaFileInput: document.getElementById("media-file-input"),
+        mediaPreviewWrap: document.getElementById("media-preview-wrap"),
+        mediaFileName: document.getElementById("media-file-name"),
+        mediaFileMeta: document.getElementById("media-file-meta"),
+        mediaThumbGrid: document.getElementById("media-thumb-grid"),
+        mediaRemoveBtn: document.getElementById("media-remove-btn"),
+        mediaCaptionInput: document.getElementById("media-caption-input"),
         textCounter: document.getElementById("text-counter"),
         clearInputBtn: document.getElementById("clear-input-btn"),
 
@@ -134,6 +154,17 @@
         signalTransformer: document.getElementById("signal-transformer"),
         signalTransformerVerdict: document.getElementById("signal-transformer-verdict"),
         signalTransformerDetail: document.getElementById("signal-transformer-detail"),
+        signalVision: document.getElementById("signal-vision"),
+        signalVisionVerdict: document.getElementById("signal-vision-verdict"),
+        signalVisionDetail: document.getElementById("signal-vision-detail"),
+
+        mediaEvidenceBlock: document.getElementById("media-evidence-block"),
+        mediaKindBadge: document.getElementById("media-kind-badge"),
+        mediaVisualSummary: document.getElementById("media-visual-summary"),
+        mediaMetaGrid: document.getElementById("media-meta-grid"),
+        mediaFlagsList: document.getElementById("media-flags-list"),
+        mediaOcrWrap: document.getElementById("media-ocr-wrap"),
+        mediaOcrText: document.getElementById("media-ocr-text"),
 
         termsBlock: document.getElementById("terms-block"),
         termsList: document.getElementById("terms-list"),
@@ -187,12 +218,28 @@
     }
 
     function engineLabel(engine) {
+        if (engine === "vision-hybrid") return "Vision + Text hybrid";
+        if (engine === "vision") return "Vision review";
+        if (engine === "media-metadata") return "Metadata only";
         if (engine === "hybrid") return "Hybrid engine";
         if (engine === "transformer-multilingual") return "Transformer (native)";
         if (engine === "transformer") return "Transformer";
         if (engine === "llm-multilingual") return "Groq LLM (native)";
         if (engine === "llm") return "Groq LLM only";
         return "Local ML only";
+    }
+
+    function formatBytes(bytes) {
+        const num = Number(bytes) || 0;
+        if (num < 1024) return `${num} B`;
+        if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+        return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function badgeClassFor(label) {
+        if (label === "REAL") return "is-real";
+        if (label === "FAKE") return "is-fake";
+        return "is-uncertain";
     }
 
     function escapeRegex(str) {
@@ -417,37 +464,52 @@
         }
     }
 
-    // Tabs
+    // Tabs (text / url / media)
+    const TAB_ORDER = ["text", "url", "media"];
     function switchMode(mode) {
         state.mode = mode;
-        const isText = mode === "text";
-
-        el.tabText.classList.toggle("is-active", isText);
-        el.tabText.setAttribute("aria-selected", String(isText));
-        el.tabText.tabIndex = isText ? 0 : -1;
-
-        el.tabUrl.classList.toggle("is-active", !isText);
-        el.tabUrl.setAttribute("aria-selected", String(!isText));
-        el.tabUrl.tabIndex = isText ? -1 : 0;
-
-        el.panelText.hidden = !isText;
-        el.panelUrl.hidden = isText;
+        const map = {
+            text: [el.tabText, el.panelText],
+            url: [el.tabUrl, el.panelUrl],
+            media: [el.tabMedia, el.panelMedia]
+        };
+        TAB_ORDER.forEach((key) => {
+            const [tab, panel] = map[key];
+            const active = key === mode;
+            tab.classList.toggle("is-active", active);
+            tab.setAttribute("aria-selected", String(active));
+            tab.tabIndex = active ? 0 : -1;
+            panel.hidden = !active;
+        });
         updateClearVisibility();
     }
 
     el.tabText.addEventListener("click", () => switchMode("text"));
     el.tabUrl.addEventListener("click", () => switchMode("url"));
+    el.tabMedia.addEventListener("click", () => switchMode("media"));
 
-    [el.tabText, el.tabUrl].forEach((tab) => {
+    [el.tabText, el.tabUrl, el.tabMedia].forEach((tab) => {
         tab.addEventListener("keydown", (e) => {
             if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
                 e.preventDefault();
-                const next = state.mode === "text" ? "url" : "text";
+                const idx = TAB_ORDER.indexOf(state.mode);
+                const nextIdx = e.key === "ArrowRight"
+                    ? (idx + 1) % TAB_ORDER.length
+                    : (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+                const next = TAB_ORDER[nextIdx];
                 switchMode(next);
-                (next === "text" ? el.tabText : el.tabUrl).focus();
+                (next === "text" ? el.tabText : next === "url" ? el.tabUrl : el.tabMedia).focus();
             }
         });
     });
+
+    function updateClearVisibility() {
+        let hasValue = false;
+        if (state.mode === "text") hasValue = el.textInput.value.length > 0;
+        else if (state.mode === "url") hasValue = el.urlInput.value.length > 0;
+        else hasValue = Boolean(state.media) || el.mediaCaptionInput.value.length > 0;
+        el.clearInputBtn.hidden = !hasValue;
+    }
 
     function updateCounter() {
         const val = el.textInput.value;
@@ -458,12 +520,198 @@
         updateClearVisibility();
     }
 
-    function updateClearVisibility() {
-        const hasValue = state.mode === "text"
-            ? el.textInput.value.length > 0
-            : el.urlInput.value.length > 0;
-        el.clearInputBtn.hidden = !hasValue;
+    function clearMediaSelection() {
+        state.media = null;
+        el.mediaFileInput.value = "";
+        el.mediaPreviewWrap.hidden = true;
+        el.mediaThumbGrid.innerHTML = "";
+        el.mediaFileName.textContent = "";
+        el.mediaFileMeta.textContent = "";
+        el.mediaDropzone.hidden = false;
+        updateClearVisibility();
     }
+
+    function compressImageFile(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error("Could not read that image file."));
+            reader.onload = () => {
+                const img = new Image();
+                img.onerror = () => reject(new Error("Unsupported or corrupted image file."));
+                img.onload = () => {
+                    const maxDim = 1400;
+                    let w = img.naturalWidth || img.width;
+                    let h = img.naturalHeight || img.height;
+                    if (w > maxDim || h > maxDim) {
+                        const scale = maxDim / Math.max(w, h);
+                        w = Math.round(w * scale);
+                        h = Math.round(h * scale);
+                    }
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext("2d");
+                    ctx.drawImage(img, 0, 0, w, h);
+                    // Preserve PNG for small crisp screenshots when under 1.2 MB, else JPEG
+                    const isPng = file.type === "image/png" && file.size < 1_200_000;
+                    const dataUrl = isPng && w === img.naturalWidth && h === img.naturalHeight
+                        ? reader.result
+                        : canvas.toDataURL("image/jpeg", 0.86);
+                    resolve({ dataUrl, width: img.naturalWidth, height: img.naturalHeight });
+                };
+                img.src = reader.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function extractVideoFrames(file) {
+        return new Promise((resolve, reject) => {
+            const objectUrl = URL.createObjectURL(file);
+            const video = document.createElement("video");
+            video.muted = true;
+            video.playsInline = true;
+            video.preload = "metadata";
+            video.src = objectUrl;
+
+            const cleanup = () => URL.revokeObjectURL(objectUrl);
+
+            video.onerror = () => {
+                cleanup();
+                reject(new Error("Could not decode that video format in your browser. Try MP4 or WebM."));
+            };
+
+            video.onloadedmetadata = async () => {
+                const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+                const width = video.videoWidth || 640;
+                const height = video.videoHeight || 360;
+                const maxDim = 960;
+                const scale = Math.min(1, maxDim / Math.max(width, height));
+                const cw = Math.max(1, Math.round(width * scale));
+                const ch = Math.max(1, Math.round(height * scale));
+                const canvas = document.createElement("canvas");
+                canvas.width = cw;
+                canvas.height = ch;
+                const ctx = canvas.getContext("2d");
+
+                const fractions = duration < 1.5 ? [0.2, 0.7] : [0.1, 0.35, 0.65, 0.9];
+                const frames = [];
+
+                const seekTo = (time) => new Promise((resSeek) => {
+                    const onSeeked = () => {
+                        video.removeEventListener("seeked", onSeeked);
+                        resSeek();
+                    };
+                    video.addEventListener("seeked", onSeeked);
+                    video.currentTime = Math.min(Math.max(0.05, time), Math.max(0.05, duration - 0.05));
+                });
+
+                try {
+                    for (const frac of fractions) {
+                        await seekTo(duration * frac);
+                        ctx.drawImage(video, 0, 0, cw, ch);
+                        frames.push(canvas.toDataURL("image/jpeg", 0.78));
+                    }
+                    cleanup();
+                    resolve({ frames, duration, width, height });
+                } catch (err) {
+                    cleanup();
+                    reject(err);
+                }
+            };
+        });
+    }
+
+    async function handleMediaFile(file) {
+        if (!file) return;
+        hideError();
+        switchMode("media");
+
+        const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
+        const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+
+        if (!isVideo && !isImage) {
+            showError("Unsupported file type. Upload a PNG, JPG, WebP, GIF, MP4, WebM, or MOV file.");
+            return;
+        }
+
+        el.mediaDropzone.hidden = true;
+        el.mediaPreviewWrap.hidden = false;
+        el.mediaFileName.textContent = file.name;
+        el.mediaFileMeta.textContent = isVideo ? "Extracting keyframes…" : "Preparing image…";
+        el.mediaThumbGrid.innerHTML = "";
+
+        try {
+            if (isImage) {
+                const { dataUrl, width, height } = await compressImageFile(file);
+                const ratio = height / Math.max(1, width);
+                const likelyScreenshot = file.type === "image/png" && (ratio >= 1.5 || /screen|shot|capture|img_/i.test(file.name));
+                state.media = {
+                    media_kind: likelyScreenshot ? "screenshot" : "photo",
+                    images: [dataUrl],
+                    filename: file.name,
+                    video_meta: null
+                };
+                const img = document.createElement("img");
+                img.src = dataUrl;
+                img.alt = "Uploaded image preview";
+                img.className = "media-thumb media-thumb-single";
+                el.mediaThumbGrid.appendChild(img);
+                el.mediaFileMeta.textContent = `${likelyScreenshot ? "Screenshot" : "Photo"} · ${width}×${height} · ${formatBytes(file.size)}`;
+            } else {
+                const { frames, duration, width, height } = await extractVideoFrames(file);
+                state.media = {
+                    media_kind: "video",
+                    images: frames,
+                    filename: file.name,
+                    video_meta: { duration, width, height, bytes: file.size }
+                };
+                frames.forEach((src, i) => {
+                    const img = document.createElement("img");
+                    img.src = src;
+                    img.alt = `Extracted video frame ${i + 1}`;
+                    img.className = "media-thumb";
+                    el.mediaThumbGrid.appendChild(img);
+                });
+                el.mediaFileMeta.textContent = `Video · ${duration.toFixed(1)}s · ${width}×${height} · ${frames.length} keyframes extracted`;
+            }
+            updateClearVisibility();
+        } catch (err) {
+            clearMediaSelection();
+            showError(err.message || "Could not prepare that media file.");
+        }
+    }
+
+    el.mediaDropzone.addEventListener("click", () => el.mediaFileInput.click());
+    el.mediaDropzone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            el.mediaFileInput.click();
+        }
+    });
+    el.mediaFileInput.addEventListener("change", () => {
+        if (el.mediaFileInput.files && el.mediaFileInput.files[0]) {
+            handleMediaFile(el.mediaFileInput.files[0]);
+        }
+    });
+    ["dragenter", "dragover"].forEach((evt) => {
+        el.mediaDropzone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            el.mediaDropzone.classList.add("is-dragover");
+        });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+        el.mediaDropzone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            el.mediaDropzone.classList.remove("is-dragover");
+        });
+    });
+    el.mediaDropzone.addEventListener("drop", (e) => {
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) handleMediaFile(file);
+    });
+    el.mediaRemoveBtn.addEventListener("click", clearMediaSelection);
+    el.mediaCaptionInput.addEventListener("input", updateClearVisibility);
 
     el.textInput.addEventListener("input", updateCounter);
     el.urlInput.addEventListener("input", updateClearVisibility);
@@ -473,10 +721,13 @@
             el.textInput.value = "";
             updateCounter();
             el.textInput.focus();
-        } else {
+        } else if (state.mode === "url") {
             el.urlInput.value = "";
             updateClearVisibility();
             el.urlInput.focus();
+        } else {
+            el.mediaCaptionInput.value = "";
+            clearMediaSelection();
         }
     });
 
@@ -534,7 +785,7 @@
             payload = { text };
             sourceText = text;
             el.loadingCaption.textContent = "Running local TF-IDF classifier, linguistic cues, and optional AI checks…";
-        } else {
+        } else if (state.mode === "url") {
             const url = el.urlInput.value.trim();
             if (!url) {
                 showError("Enter a public http:// or https:// article URL first.");
@@ -549,6 +800,25 @@
             endpoint = "/api/predict-url";
             payload = { url };
             el.loadingCaption.textContent = "Fetching article safely, extracting text, and analyzing credibility…";
+        } else {
+            if (!state.media || !state.media.images || state.media.images.length === 0) {
+                showError("Upload a photo, screenshot, or video before clicking Analyze.");
+                el.mediaDropzone.focus();
+                return;
+            }
+            const caption = el.mediaCaptionInput.value.trim();
+            endpoint = "/api/predict-media";
+            payload = {
+                media_kind: state.media.media_kind,
+                images: state.media.images,
+                filename: state.media.filename,
+                video_meta: state.media.video_meta,
+                caption
+            };
+            sourceText = caption;
+            el.loadingCaption.textContent = state.media.media_kind === "video"
+                ? "Inspecting video keyframes, reading text, and checking cues…"
+                : "Inspecting image metadata, reading text, and checking visual cues…";
         }
 
         setAnalyzing(true);
@@ -576,11 +846,15 @@
             }
 
             const analyzedText = data.extracted_text || sourceText;
+            const snippetSource = data.title
+                || (data.media && data.media.filename ? `[${data.media.kind}] ${data.media.filename}` : "")
+                || analyzedText
+                || "Media check";
             const entry = {
                 id: makeCaseId(),
                 timestamp: new Date().toISOString(),
                 mode: state.mode,
-                snippet: (data.title || analyzedText).slice(0, 120),
+                snippet: snippetSource.slice(0, 120),
                 text: analyzedText,
                 data
             };
@@ -636,7 +910,7 @@
         resetFeedbackUI();
 
         el.verdictBadge.textContent = data.label;
-        el.verdictBadge.className = `verdict-badge ${isReal ? "is-real" : "is-fake"}`;
+        el.verdictBadge.className = `verdict-badge ${badgeClassFor(data.label)}`;
         el.verdictConfidence.textContent = formatPct(data.confidence);
         el.verdictDomainBadge.textContent = (data.domain && data.domain.label) || "General News";
         el.verdictLangBadge.textContent = (data.language && data.language.label) || "English";
@@ -644,7 +918,7 @@
         el.verdictCaseId.textContent = id;
 
         const conf = Math.max(0, Math.min(1, Number(data.confidence) || 0));
-        const realProb = isReal ? conf : 1 - conf;
+        const realProb = data.label === "REAL" ? conf : data.label === "FAKE" ? 1 - conf : 0.5;
         const fakeProb = 1 - realProb;
         el.probFakeLabel.textContent = `FAKE lean: ${(fakeProb * 100).toFixed(1)}%`;
         el.probRealLabel.textContent = `REAL lean: ${(realProb * 100).toFixed(1)}%`;
@@ -673,13 +947,13 @@
         const hasMl = Boolean(data.ml_signal);
         const hasLlm = Boolean(data.llm_signal);
         const hasTr = Boolean(data.transformer_signal);
-        el.signalGrid.hidden = !(hasMl || hasLlm || hasTr);
+        const hasVis = Boolean(data.vision_signal);
+        el.signalGrid.hidden = !(hasMl || hasLlm || hasTr || hasVis);
 
         if (hasMl) {
             el.signalMl.hidden = false;
-            const mlIsReal = data.ml_signal.label === "REAL";
             el.signalMlVerdict.textContent = `${data.ml_signal.label} · ${formatPct(data.ml_signal.confidence)}`;
-            el.signalMlVerdict.className = `mini-badge ${mlIsReal ? "is-real" : "is-fake"}`;
+            el.signalMlVerdict.className = `mini-badge ${badgeClassFor(data.ml_signal.label)}`;
             el.signalMlDetail.textContent = "TF-IDF + Logistic Regression vocabulary score from the bundled model.";
         } else {
             el.signalMl.hidden = true;
@@ -687,9 +961,8 @@
 
         if (hasLlm) {
             el.signalLlm.hidden = false;
-            const llmIsReal = data.llm_signal.label === "REAL";
             el.signalLlmVerdict.textContent = `${data.llm_signal.label} · ${formatPct(data.llm_signal.confidence)}`;
-            el.signalLlmVerdict.className = `mini-badge ${llmIsReal ? "is-real" : "is-fake"}`;
+            el.signalLlmVerdict.className = `mini-badge ${badgeClassFor(data.llm_signal.label)}`;
             el.signalLlmDetail.textContent = `Semantic review via ${data.llm_signal.model || "Groq LLM"}.`;
         } else {
             el.signalLlm.hidden = true;
@@ -697,12 +970,122 @@
 
         if (hasTr) {
             el.signalTransformer.hidden = false;
-            const trIsReal = data.transformer_signal.label === "REAL";
             el.signalTransformerVerdict.textContent = `${data.transformer_signal.label} · ${formatPct(data.transformer_signal.confidence)}`;
-            el.signalTransformerVerdict.className = `mini-badge ${trIsReal ? "is-real" : "is-fake"}`;
+            el.signalTransformerVerdict.className = `mini-badge ${badgeClassFor(data.transformer_signal.label)}`;
             el.signalTransformerDetail.textContent = `${data.transformer_signal.mode || "zero-shot"} · ${data.transformer_signal.model || "transformer"}.`;
         } else {
             el.signalTransformer.hidden = true;
+        }
+
+        if (hasVis) {
+            el.signalVision.hidden = false;
+            el.signalVisionVerdict.textContent = `${data.vision_signal.label} · ${formatPct(data.vision_signal.confidence)}`;
+            el.signalVisionVerdict.className = `mini-badge ${badgeClassFor(data.vision_signal.label)}`;
+            el.signalVisionDetail.textContent = `Multimodal visual review via ${data.vision_signal.model || "Groq Vision"}.`;
+        } else {
+            el.signalVision.hidden = true;
+        }
+
+        // Media inspection & metadata card
+        const mediaInfo = data.media;
+        el.mediaMetaGrid.innerHTML = "";
+        el.mediaFlagsList.innerHTML = "";
+        if (mediaInfo && typeof mediaInfo === "object") {
+            el.mediaEvidenceBlock.hidden = false;
+            const kindLabels = { photo: "Photo", screenshot: "Screenshot", video: "Video frames" };
+            el.mediaKindBadge.textContent = kindLabels[mediaInfo.kind] || "Media";
+
+            if (mediaInfo.visual_summary) {
+                el.mediaVisualSummary.hidden = false;
+                el.mediaVisualSummary.textContent = mediaInfo.visual_summary;
+            } else {
+                el.mediaVisualSummary.hidden = true;
+            }
+
+            const p = mediaInfo.primary || {};
+            const metaPairs = [];
+            if (mediaInfo.video_meta && mediaInfo.video_meta.duration) {
+                metaPairs.push(["Duration", `${mediaInfo.video_meta.duration}s`]);
+            }
+            if (mediaInfo.video_meta && mediaInfo.video_meta.width) {
+                metaPairs.push(["Video size", `${mediaInfo.video_meta.width}×${mediaInfo.video_meta.height}`]);
+            } else if (p.width && p.height) {
+                metaPairs.push(["Dimensions", `${p.width}×${p.height}`]);
+            }
+            if (p.format) metaPairs.push(["Format", p.format]);
+            if (mediaInfo.video_meta && mediaInfo.video_meta.bytes) {
+                metaPairs.push(["File size", formatBytes(mediaInfo.video_meta.bytes)]);
+            } else if (p.bytes) {
+                metaPairs.push(["File size", formatBytes(p.bytes)]);
+            }
+            if (p.camera) metaPairs.push(["Camera", p.camera]);
+            if (p.software) metaPairs.push(["Software", p.software]);
+            if (p.captured_at) metaPairs.push(["Timestamp", p.captured_at]);
+            if (p.sha256_prefix) metaPairs.push(["SHA-256", p.sha256_prefix]);
+            if (mediaInfo.frame_count > 1) metaPairs.push(["Frames checked", String(mediaInfo.frame_count)]);
+
+            metaPairs.forEach(([k, v]) => {
+                const wrap = document.createElement("div");
+                wrap.className = "media-meta-item";
+                const dt = document.createElement("dt");
+                dt.textContent = k;
+                const dd = document.createElement("dd");
+                dd.textContent = v;
+                wrap.appendChild(dt);
+                wrap.appendChild(dd);
+                el.mediaMetaGrid.appendChild(wrap);
+            });
+
+            const mFlags = Array.isArray(p.metadata_flags) ? p.metadata_flags : [];
+            const vFlags = Array.isArray(mediaInfo.visual_flags) ? mediaInfo.visual_flags : [];
+
+            mFlags.forEach((f) => {
+                const li = document.createElement("li");
+                li.className = "cue-row";
+                const pill = document.createElement("span");
+                pill.className = `cue-pill ${f.type === "warn" ? "cue-warn" : f.type === "good" ? "cue-good" : "cue-info"}`;
+                pill.textContent = f.label;
+                const detail = document.createElement("span");
+                detail.textContent = f.detail || "";
+                li.appendChild(pill);
+                li.appendChild(detail);
+                el.mediaFlagsList.appendChild(li);
+            });
+
+            vFlags.forEach((vf) => {
+                const li = document.createElement("li");
+                li.className = "cue-row";
+                const pill = document.createElement("span");
+                pill.className = "cue-pill cue-warn";
+                pill.textContent = "Visual cue";
+                const detail = document.createElement("span");
+                detail.textContent = vf;
+                li.appendChild(pill);
+                li.appendChild(detail);
+                el.mediaFlagsList.appendChild(li);
+            });
+
+            if (mediaInfo.vision_note) {
+                const li = document.createElement("li");
+                li.className = "cue-row";
+                const pill = document.createElement("span");
+                pill.className = "cue-pill cue-info";
+                pill.textContent = "Vision note";
+                const detail = document.createElement("span");
+                detail.textContent = mediaInfo.vision_note;
+                li.appendChild(pill);
+                li.appendChild(detail);
+                el.mediaFlagsList.appendChild(li);
+            }
+
+            if (mediaInfo.ocr_text) {
+                el.mediaOcrWrap.hidden = false;
+                el.mediaOcrText.textContent = mediaInfo.ocr_text;
+            } else {
+                el.mediaOcrWrap.hidden = true;
+            }
+        } else {
+            el.mediaEvidenceBlock.hidden = true;
         }
 
         // Top weighted TF-IDF terms
@@ -1010,8 +1393,7 @@
             top.className = "history-item-top";
 
             const badge = document.createElement("span");
-            const isReal = entry.data.label === "REAL";
-            badge.className = `mini-badge ${isReal ? "is-real" : "is-fake"}`;
+            badge.className = `mini-badge ${badgeClassFor(entry.data.label)}`;
             badge.textContent = `${entry.data.label} · ${formatPct(entry.data.confidence)}`;
 
             const idSpan = document.createElement("span");

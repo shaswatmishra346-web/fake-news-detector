@@ -38,6 +38,7 @@ from analyzer import (  # noqa: E402
     lookup_fact_checks,
 )
 import transformer_engine  # noqa: E402
+import media_analyzer  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_PATH = BASE_DIR / "fake_news_model.pkl"
@@ -56,7 +57,7 @@ USER_AGENT = (
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY") or os.urandom(32).hex()
-app.config["MAX_CONTENT_LENGTH"] = 512 * 1024  # 512 KB request payload limit
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024  # 8 MB payload limit for compressed media/frames
 
 
 def _env_int(name: str, default: int, minimum: int = 1) -> int:
@@ -887,6 +888,189 @@ def api_predict_url():
     return jsonify(payload), status
 
 
+@app.route("/api/predict-media", methods=["POST"])
+@limiter.limit("15 per minute")
+def api_predict_media():
+    """
+    Analyze an uploaded photo, screenshot, or client-extracted video keyframes.
+    Accepts JSON:
+        {
+            "media_kind": "photo" | "screenshot" | "video",
+            "images": ["data:image/jpeg;base64,...", ...],  # 1 to 4 images/frames
+            "caption": "Optional accompanying claim or context",
+            "filename": "optional-name.png",
+            "video_meta": { "duration": 18.4, "width": 1280, "height": 720, "bytes": 4200000 }
+        }
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "error": "Request body must be valid JSON."}), 400
+
+    raw_images = data.get("images")
+    if not isinstance(raw_images, list) or len(raw_images) == 0:
+        return jsonify({"success": False, "error": "Please upload a photo, screenshot, or video first."}), 400
+    if len(raw_images) > media_analyzer.MAX_FRAMES:
+        return jsonify({
+            "success": False,
+            "error": f"Too many frames submitted (max {media_analyzer.MAX_FRAMES})."
+        }), 400
+
+    media_kind = str(data.get("media_kind", "photo")).strip().lower()
+    if media_kind not in ("photo", "screenshot", "video"):
+        media_kind = "photo"
+
+    raw_caption = data.get("caption")
+    caption = normalize_text(raw_caption)[:4000] if isinstance(raw_caption, str) else ""
+    filename = normalize_text(str(data.get("filename", "")))[:120]
+    video_meta = data.get("video_meta") if isinstance(data.get("video_meta"), dict) else None
+
+    decoded_meta = []
+    valid_urls = []
+    for data_url in raw_images:
+        raw_bytes, mime, err = media_analyzer.decode_data_url(data_url)
+        if err or raw_bytes is None:
+            return jsonify({"success": False, "error": err or "Invalid image payload."}), 400
+        decoded_meta.append(media_analyzer.inspect_image_metadata(raw_bytes, mime_type=mime or ""))
+        valid_urls.append(data_url)
+
+    primary_meta = decoded_meta[0]
+    if media_kind == "photo" and primary_meta.get("likely_screenshot"):
+        media_kind = "screenshot"
+
+    vision_result, vision_note = media_analyzer.analyze_media_with_vision(
+        valid_urls,
+        media_kind=media_kind,
+        caption=caption,
+    )
+
+    ocr_text = (vision_result or {}).get("ocr_text", "") if vision_result else ""
+    combined_text = normalize_text(
+        "\n\n".join(part for part in [caption, ocr_text] if part)
+    )
+
+    # Run our full text/domain/language/claims/fact-check pipeline when text is available
+    if combined_text:
+        payload, status = analyze_article(combined_text)
+        if status != 200:
+            payload = {
+                "success": True,
+                "label": (vision_result or {}).get("label", "UNCERTAIN"),
+                "confidence": (vision_result or {}).get("confidence", 0.5),
+                "reasoning": (vision_result or {}).get("reasoning", "") or (vision_note or ""),
+                "engine": "vision" if vision_result else "media-metadata",
+                "agreement": None,
+                "ml_signal": None,
+                "llm_signal": None,
+                "top_terms": [],
+                "llm_note": vision_note,
+                "language": detect_language(combined_text),
+                "domain": detect_domain(combined_text),
+                "cues": analyze_linguistic_cues(combined_text),
+                "key_claims": extract_key_claims(combined_text, max_claims=4),
+                "fact_checks": [],
+                "fact_check_note": None,
+                "word_count": len(combined_text.split()),
+                "char_count": len(combined_text),
+            }
+        elif vision_result:
+            # Surface vision assessment alongside text engine signals cleanly
+            payload["vision_signal"] = {
+                "label": vision_result["label"],
+                "confidence": vision_result["confidence"],
+                "model": vision_result["model"],
+                "visual_summary": vision_result["visual_summary"],
+                "visual_flags": vision_result["visual_flags"],
+            }
+            if vision_result["label"] in ("REAL", "FAKE") and payload.get("engine") in ("ml", "hybrid", "llm", "llm-multilingual"):
+                text_real = (
+                    float(payload["confidence"])
+                    if payload["label"] == "REAL"
+                    else 1.0 - float(payload["confidence"])
+                )
+                vis_real = (
+                    float(vision_result["confidence"])
+                    if vision_result["label"] == "REAL"
+                    else 1.0 - float(vision_result["confidence"])
+                )
+                blended = 0.55 * vis_real + 0.45 * text_real
+                payload["label"] = "REAL" if blended >= 0.5 else "FAKE"
+                payload["confidence"] = round(blended if payload["label"] == "REAL" else 1.0 - blended, 4)
+                payload["engine"] = "vision-hybrid"
+                if vision_result["reasoning"]:
+                    payload["reasoning"] = vision_result["reasoning"]
+    elif vision_result:
+        payload = {
+            "success": True,
+            "label": vision_result["label"],
+            "confidence": vision_result["confidence"],
+            "reasoning": vision_result["reasoning"] or vision_result["visual_summary"],
+            "engine": "vision",
+            "agreement": None,
+            "ml_signal": None,
+            "llm_signal": None,
+            "vision_signal": {
+                "label": vision_result["label"],
+                "confidence": vision_result["confidence"],
+                "model": vision_result["model"],
+                "visual_summary": vision_result["visual_summary"],
+                "visual_flags": vision_result["visual_flags"],
+            },
+            "top_terms": [],
+            "llm_note": None,
+            "language": {"is_english": True, "code": "en", "label": "Visual", "note": None},
+            "domain": {"key": "general", "label": "General Media", "score": 0},
+            "cues": None,
+            "key_claims": [],
+            "fact_checks": [],
+            "fact_check_note": None,
+            "word_count": 0,
+            "char_count": 0,
+        }
+    else:
+        payload = {
+            "success": True,
+            "label": "UNCERTAIN",
+            "confidence": 0.5,
+            "reasoning": (
+                vision_note
+                or "No caption or readable text was found. Inspect the metadata flags below and try reverse image search or paste the accompanying claim."
+            ),
+            "engine": "media-metadata",
+            "agreement": None,
+            "ml_signal": None,
+            "llm_signal": None,
+            "top_terms": [],
+            "llm_note": vision_note,
+            "language": {"is_english": True, "code": "en", "label": "Media", "note": None},
+            "domain": {"key": "general", "label": "General Media", "score": 0},
+            "cues": None,
+            "key_claims": [],
+            "fact_checks": [],
+            "fact_check_note": None,
+            "word_count": 0,
+            "char_count": 0,
+        }
+
+    payload["media"] = {
+        "kind": media_kind,
+        "filename": filename,
+        "frame_count": len(valid_urls),
+        "primary": primary_meta,
+        "video_meta": {
+            "duration": round(float(video_meta.get("duration", 0)), 1) if video_meta.get("duration") else None,
+            "width": int(video_meta.get("width", 0)) if video_meta.get("width") else None,
+            "height": int(video_meta.get("height", 0)) if video_meta.get("height") else None,
+            "bytes": int(video_meta.get("bytes", 0)) if video_meta.get("bytes") else None,
+        } if video_meta else None,
+        "ocr_text": ocr_text,
+        "visual_summary": (vision_result or {}).get("visual_summary", ""),
+        "visual_flags": (vision_result or {}).get("visual_flags", []),
+        "vision_note": vision_note if not vision_result else None,
+    }
+    payload["extracted_text"] = combined_text[:3000]
+    return jsonify(payload), 200
+
+
 @app.route("/api/feedback", methods=["POST"])
 @limiter.limit("30 per minute")
 def api_feedback():
@@ -973,9 +1157,11 @@ def health_check():
     return jsonify({
         "status": "healthy" if engine_mode != "unavailable" else "degraded",
         "timestamp": time.time(),
-        "version": "2.2.1",
+        "version": "2.3.0",
         "ml_model_loaded": ml_ready,
         "groq_configured": groq_ready,
+        "vision_configured": groq_ready,
+        "vision_model": media_analyzer.get_vision_model() if groq_ready else None,
         "fact_check_configured": fact_check_ready,
         "transformer": transformer_engine.status(),
         "multilingual_native_ready": groq_ready or (transformer_engine.is_enabled() and transformer_engine.is_installed()),

@@ -395,6 +395,81 @@ def test_groq_model_fallback_and_readonly_feedback():
             assert mocked_post.call_count == 2
 
 
+def test_predict_media_endpoint():
+    import base64
+    import io
+    from unittest.mock import patch
+    from PIL import Image
+    import app as vs
+
+    client = vs.app.test_client()
+
+    # Empty payload rejected cleanly
+    empty = client.post("/api/predict-media", json={})
+    assert empty.status_code == 400
+    assert empty.get_json()["success"] is False
+
+    # Unsupported MIME type rejected
+    bad = client.post("/api/predict-media", json={"images": ["data:image/svg+xml;base64,PHN2Zz4="]})
+    assert bad.status_code == 400
+    assert bad.get_json()["success"] is False
+
+    # Create a real in-memory PNG screenshot
+    buf = io.BytesIO()
+    Image.new("RGB", (360, 640), color=(245, 243, 238)).save(buf, format="PNG")
+    data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # 1. Offline mode with caption runs full text pipeline + metadata
+    res_off = client.post(
+        "/api/predict-media",
+        json={
+            "media_kind": "screenshot",
+            "images": [data_url],
+            "filename": "screenshot_test.png",
+            "caption": "SHOCKING BREAKING!! Secret miracle cure doctors HATE! Share before deleted!!",
+        },
+    )
+    assert res_off.status_code == 200
+    d_off = res_off.get_json()
+    assert d_off["success"] is True
+    assert d_off["label"] == "FAKE"
+    assert d_off["media"]["primary"]["width"] == 360
+    assert d_off["media"]["primary"]["height"] == 640
+    assert d_off["media"]["primary"]["likely_screenshot"] is True
+
+    # 2. Mocked Groq Vision OCR + video multi-frame check
+    mock_vision = (
+        {
+            "ocr_text": "WASHINGTON (Reuters) - Officials confirmed the policy meeting concluded on Wednesday.",
+            "visual_summary": "News dispatch screenshot showing a clean headline layout.",
+            "visual_flags": ["Clear wire-service attribution"],
+            "label": "REAL",
+            "confidence": 0.91,
+            "reasoning": "Shows attributable wire-style reporting with consistent formatting.",
+            "model": "meta-llama/llama-4-scout-17b-16e-instruct",
+        },
+        None,
+    )
+    with patch("app.media_analyzer.analyze_media_with_vision", return_value=mock_vision):
+        res_vid = client.post(
+            "/api/predict-media",
+            json={
+                "media_kind": "video",
+                "images": [data_url, data_url],
+                "filename": "clip.mp4",
+                "video_meta": {"duration": 14.5, "width": 1280, "height": 720, "bytes": 4200000},
+            },
+        )
+    assert res_vid.status_code == 200
+    d_vid = res_vid.get_json()
+    assert d_vid["success"] is True
+    assert d_vid["engine"] == "vision-hybrid"
+    assert d_vid["label"] == "REAL"
+    assert d_vid["media"]["frame_count"] == 2
+    assert d_vid["media"]["video_meta"]["duration"] == 14.5
+    assert "Reuters" in d_vid["media"]["ocr_text"]
+
+
 def test_no_fake_real_fallback_when_both_unavailable():
     import app as vs
 
@@ -430,6 +505,7 @@ def main():
         ("Domains, multilingual, transformer & extension", test_domains_multilingual_transformer_and_extension),
         ("Feedback endpoint & local log", test_feedback_endpoint),
         ("Groq model fallback & read-only feedback", test_groq_model_fallback_and_readonly_feedback),
+        ("Media upload, metadata & vision-hybrid", test_predict_media_endpoint),
         ("No fabricated REAL/50% fallback", test_no_fake_real_fallback_when_both_unavailable),
     ]
 
