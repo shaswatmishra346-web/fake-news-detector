@@ -7,6 +7,9 @@
 </p>
 
 <p align="center">
+  <a href="https://verascope-two.vercel.app/">
+    <img src="https://img.shields.io/badge/Live%20Demo-verascope--two.vercel.app-1D4B8F?style=flat-square&logo=vercel&logoColor=white" alt="Live Demo">
+  </a>
   <a href="https://github.com/shaswatmishra346-web/fake-news-detector/actions/workflows/test.yml">
     <img src="https://github.com/shaswatmishra346-web/fake-news-detector/actions/workflows/test.yml/badge.svg" alt="CI Status">
   </a>
@@ -20,6 +23,7 @@
 </p>
 
 <p align="center">
+  <a href="https://verascope-two.vercel.app/">Live Site</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#features">Features</a> •
   <a href="#architecture">Architecture</a> •
