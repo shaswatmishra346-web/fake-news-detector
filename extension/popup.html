@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verascope Extension</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+    <header class="ext-header">
+        <div class="ext-brand">
+            <img src="icons/icon48.png" width="22" height="22" alt="">
+            <span>VERASCOPE</span>
+        </div>
+        <button id="settings-toggle" class="icon-btn" type="button" title="Server settings" aria-label="Toggle server settings">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+        </button>
+    </header>
+
+    <section id="settings-panel" class="panel" hidden>
+        <label for="api-base-input">Verascope server URL</label>
+        <div class="settings-row">
+            <input id="api-base-input" type="url" placeholder="http://127.0.0.1:5000">
+            <button id="save-settings-btn" class="btn-secondary" type="button">Save</button>
+        </div>
+        <p id="settings-status" class="muted" hidden></p>
+    </section>
+
+    <main class="ext-main">
+        <div class="tab-preview">
+            <strong id="tab-title">Current page</strong>
+            <span id="tab-url" class="muted">Loading tab…</span>
+        </div>
+
+        <div class="action-row">
+            <button id="check-page-btn" class="btn-primary" type="button">Check this page</button>
+            <button id="check-selection-btn" class="btn-secondary" type="button">Check selection</button>
+        </div>
+
+        <div id="loading" class="status-box" hidden>Analyzing with Verascope…</div>
+        <div id="error-box" class="error-box" hidden></div>
+
+        <section id="result-box" class="result-card" hidden>
+            <div class="result-top">
+                <span id="res-badge" class="badge">REAL</span>
+                <span id="res-conf" class="conf">—</span>
+            </div>
+            <div class="chips">
+                <span id="res-engine" class="chip">Local ML</span>
+                <span id="res-domain" class="chip">General</span>
+                <span id="res-lang" class="chip">English</span>
+            </div>
+            <p id="res-reasoning" class="reasoning"></p>
+            <p id="res-cues" class="muted"></p>
+            <a id="open-desk-link" class="desk-link" href="http://127.0.0.1:5000" target="_blank" rel="noopener noreferrer">Open full Verification Desk</a>
+        </section>
+    </main>
+
+    <script src="popup.js"></script>
+</body>
+</html>

@@ -1,630 +1,584 @@
 <!DOCTYPE html>
-<html lang="en" class="scroll-smooth">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verascope - Real-Time AI Fact & News Verification Engine</title>
-    <!-- Google Fonts -->
+    <title>Verascope — News Verification Desk</title>
+    <meta name="description" content="Analyze news articles and URLs with a local TF-IDF machine learning classifier, linguistic cues, optional Groq LLM reasoning, and multilingual transformer support.">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/verascope-icon.png') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <!-- Tailwind CSS via CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    }
-                }
-            }
-        }
-    </script>
-    <style>
-        @keyframes pulseGlow {
-            0%, 100% { opacity: 0.35; transform: scale(1); }
-            50% { opacity: 0.7; transform: scale(1.05); }
-        }
-        .animate-glow {
-            animation: pulseGlow 6s infinite ease-in-out;
-        }
-        .glass-panel {
-            background: rgba(15, 23, 42, 0.75);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .faq-answer {
-            max-height: 0;
-            overflow: hidden;
-            transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}?v=2.2">
 </head>
-<body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-cyan-500 selection:text-slate-950 overflow-x-hidden min-h-screen">
+<body>
+    <a class="skip-link" href="#main-desk">Skip to verification desk</a>
 
-    <!-- Background Accent Orbs -->
-    <div class="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[600px] pointer-events-none -z-10 overflow-hidden">
-        <div class="absolute -top-32 left-1/4 w-96 h-96 bg-cyan-600/20 rounded-full blur-[128px] animate-glow"></div>
-        <div class="absolute top-20 right-1/4 w-96 h-96 bg-indigo-600/20 rounded-full blur-[128px] animate-glow" style="animation-delay: 3s;"></div>
-    </div>
-
-    <!-- HEADER & NAVIGATION -->
-    <header class="sticky top-0 z-50 glass-panel border-b border-white/10">
-        <div class="max-w-7xl mx-auto px-6 lg:px-12 h-20 flex items-center justify-between">
-            <a href="#" class="flex items-center gap-3 group">
-                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-500 flex items-center justify-center text-white font-extrabold tracking-widest shadow-lg shadow-cyan-500/20 group-hover:scale-105 transition-transform">
-                    V
-                </div>
-                <span class="font-extrabold text-xl tracking-[0.2em] text-white">VERASCOPE</span>
+    <!-- Masthead -->
+    <header class="masthead">
+        <div class="container masthead-inner">
+            <a class="brand" href="#main-desk" aria-label="Verascope home">
+                <img class="brand-mark" src="{{ url_for('static', filename='img/verascope-icon.png') }}" width="28" height="28" alt="" style="border-radius: 6px;">
+                <span class="brand-name">VERASCOPE</span>
             </a>
 
-            <nav class="hidden md:flex items-center gap-8 text-sm font-medium text-slate-300">
-                <a href="#demo" class="hover:text-cyan-400 transition-colors">Live Desk</a>
-                <a href="#features" class="hover:text-cyan-400 transition-colors">Features</a>
-                <a href="#api" class="hover:text-cyan-400 transition-colors">API & Docs</a>
-                <a href="#faq" class="hover:text-cyan-400 transition-colors">FAQ</a>
+            <nav class="main-nav" aria-label="Primary">
+                <a href="#main-desk">Desk</a>
+                <a href="#how-it-works">How it works</a>
+                <a href="#api-docs">API</a>
+                <a href="#limits">Limits</a>
             </nav>
 
-            <div class="hidden md:flex items-center gap-4">
-                <a href="#demo" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-semibold text-sm shadow-md shadow-cyan-500/25 hover:opacity-90 transition-all hover:scale-[1.02]">
-                    Verify Claim
-                </a>
-            </div>
-
-            <button id="menu-btn" aria-label="Toggle Menu" aria-expanded="false" class="md:hidden p-2 rounded-lg text-slate-300 hover:text-white focus:outline-none">
-                <svg id="hamburger-icon" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-                </svg>
-                <svg id="close-icon" class="w-6 h-6 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                </svg>
-            </button>
-        </div>
-
-        <!-- Mobile Drawer -->
-        <div id="mobile-menu" class="hidden md:hidden glass-panel border-b border-white/10 p-6 flex-col gap-4">
-            <a href="#demo" class="mobile-nav-link text-slate-300 hover:text-cyan-400 font-medium text-lg">Live Desk</a>
-            <a href="#features" class="mobile-nav-link text-slate-300 hover:text-cyan-400 font-medium text-lg">Features</a>
-            <a href="#api" class="mobile-nav-link text-slate-300 hover:text-cyan-400 font-medium text-lg">API & Docs</a>
-            <a href="#faq" class="mobile-nav-link text-slate-300 hover:text-cyan-400 font-medium text-lg">FAQ</a>
-            <hr class="border-white/10 my-2">
-            <a href="#demo" class="mobile-nav-link w-full py-3 text-center rounded-xl bg-cyan-500 text-slate-950 font-bold">Verify Claim</a>
-        </div>
-    </header>
-
-    <!-- HERO SECTION -->
-    <section class="relative pt-20 pb-16 px-6 lg:px-12 max-w-7xl mx-auto text-center">
-        <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 text-xs font-mono uppercase tracking-widest mb-8">
-            <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
-            Real-Time Truth Engine 3.0
-        </div>
-
-        <h1 class="text-4xl sm:text-6xl lg:text-7xl font-extrabold text-white tracking-tight leading-[1.15] max-w-5xl mx-auto">
-            Decipher Fact from Fiction with <span class="bg-gradient-to-r from-cyan-400 via-sky-300 to-indigo-400 bg-clip-text text-transparent">AI Precision.</span>
-        </h1>
-
-        <p class="mt-6 text-slate-400 text-lg sm:text-xl max-w-3xl mx-auto font-normal leading-relaxed">
-            Verascope cross-checks claims, news articles, and media against thousands of primary sources, verified databases, and wire services in seconds.
-        </p>
-
-        <div class="mt-10 flex flex-col sm:flex-row gap-4 justify-center items-center">
-            <a href="#demo" class="w-full sm:w-auto px-8 py-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold shadow-lg shadow-cyan-500/25 transition-all hover:-translate-y-0.5">
-                Start Live Verification
-            </a>
-            <a href="#api" class="w-full sm:w-auto px-8 py-4 rounded-xl border border-white/10 hover:bg-white/5 text-slate-200 font-semibold transition-all">
-                Explore API Docs
-            </a>
-        </div>
-    </section>
-
-    <!-- INTERACTIVE VERIFICATION DESK -->
-    <section id="demo" class="py-12 px-6 lg:px-12 max-w-5xl mx-auto">
-        <div class="glass-panel rounded-3xl p-6 sm:p-10 border border-white/10 shadow-2xl">
-            <div class="flex items-center justify-between border-b border-white/10 pb-6 mb-6">
-                <div class="flex items-center gap-3">
-                    <button id="tab-text" onclick="switchTab('text')" class="px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-cyan-500/20 text-cyan-400 border border-cyan-500/40">
-                        Text Claim
-                    </button>
-                    <button id="tab-url" onclick="switchTab('url')" class="px-4 py-2 rounded-xl text-sm font-semibold transition-all text-slate-400 hover:text-white hover:bg-white/5 border border-transparent">
-                        URL Source
-                    </button>
+            <div class="masthead-actions">
+                <div id="engine-status" class="status-pill status-loading" role="status" aria-live="polite" title="Checking server readiness">
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span id="engine-status-text">Checking engine…</span>
                 </div>
-                <span class="text-xs font-mono text-slate-500 uppercase tracking-widest hidden sm:inline">Verification Desk</span>
-            </div>
-
-            <div id="view-text" class="space-y-4">
-                <textarea id="claim-text-input" rows="3" class="w-full bg-slate-900/90 border border-slate-800 rounded-2xl p-4 text-slate-200 text-sm focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/50 resize-none placeholder-slate-500 font-sans" placeholder="Paste a claim, sentence, or news statement to analyze..."></textarea>
-            </div>
-
-            <div id="view-url" class="space-y-4 hidden">
-                <input type="url" id="claim-url-input" class="w-full bg-slate-900/90 border border-slate-800 rounded-2xl p-4 text-slate-200 text-sm focus:outline-none focus:border-cyan-500/50 focus:ring-1 focus:ring-cyan-500/50 placeholder-slate-500 font-sans" placeholder="https://example.com/news-article-url">
-            </div>
-
-            <div class="mt-4 flex justify-end">
-                <button onclick="runVerification()" class="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 text-white font-semibold text-sm shadow-lg shadow-cyan-500/20 hover:opacity-95 transition-all">
-                    Run Analysis
+                <button id="menu-btn" class="icon-btn mobile-menu-btn" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mobile-nav">
+                    <svg id="icon-menu-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="4" y1="6" x2="20" y2="6"/>
+                        <line x1="4" y1="12" x2="20" y2="12"/>
+                        <line x1="4" y1="18" x2="20" y2="18"/>
+                    </svg>
+                    <svg id="icon-menu-close" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" hidden aria-hidden="true">
+                        <line x1="6" y1="6" x2="18" y2="18"/>
+                        <line x1="18" y1="6" x2="6" y2="18"/>
+                    </svg>
                 </button>
             </div>
+        </div>
 
-            <!-- Loading state -->
-            <div id="loading-box" class="hidden mt-8 border-t border-white/10 pt-6">
-                <div class="flex items-center gap-3 text-cyan-400 text-sm font-mono">
-                    <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                    </svg>
-                    Analyzing...
-                </div>
-            </div>
+        <nav id="mobile-nav" class="mobile-nav" aria-label="Mobile" hidden>
+            <a href="#main-desk">Desk</a>
+            <a href="#how-it-works">How it works</a>
+            <a href="#api-docs">API</a>
+            <a href="#limits">Limits</a>
+            <a href="https://github.com/shaswatmishra346-web/fake-news-detector" target="_blank" rel="noopener noreferrer">GitHub repository</a>
+        </nav>
+    </header>
 
-            <!-- Error state -->
-            <div id="error-box" class="hidden mt-8 border-t border-white/10 pt-6">
-                <p id="error-text" class="text-red-400 text-sm"></p>
-            </div>
-
-            <!-- Verdict Box (Hidden initially) -->
-            <div id="verdict-box" class="hidden mt-8 border-t border-white/10 pt-6 space-y-6">
-                <div class="flex flex-wrap items-center justify-between gap-4">
-                    <div class="flex items-center gap-3">
-                        <span id="verdict-label" class="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-mono text-xs font-bold tracking-wide">
-                            VERDICT: —
-                        </span>
-                        <span id="verdict-confidence" class="text-slate-300 text-sm font-medium">— Confidence Score</span>
-                    </div>
+    <main id="main-desk">
+        <!-- Primary Verification Desk -->
+        <section class="desk-section">
+            <div class="container">
+                <div class="desk-intro">
+                    <h1>News Verification Desk</h1>
+                    <p>Paste an article or public link to get a first-pass credibility check from the local TF-IDF classifier paired with optional Groq LLM reasoning.</p>
                 </div>
 
-                <p class="text-slate-200 text-sm leading-relaxed">
-                    <strong class="text-white">Analysis Summary:</strong> <span id="verdict-reasoning">—</span>
-                </p>
+                <div class="desk-layout">
+                    <!-- Main Left Column -->
+                    <div class="desk-primary">
+                        <!-- Intake Sheet -->
+                        <div class="sheet intake-sheet">
+                            <div class="intake-header">
+                                <div class="segmented-tabs" role="tablist" aria-label="Input mode">
+                                    <button id="tab-text" class="tab-btn is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-text">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                                            <polyline points="14 2 14 8 20 8"/>
+                                            <line x1="8" y1="13" x2="16" y2="13"/>
+                                            <line x1="8" y1="17" x2="13" y2="17"/>
+                                        </svg>
+                                        <span>Paste text</span>
+                                    </button>
+                                    <button id="tab-url" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-url" tabindex="-1">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                                        </svg>
+                                        <span>Check URL</span>
+                                    </button>
+                                </div>
 
-                <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
-                    <div class="text-xs font-mono font-bold uppercase tracking-widest text-cyan-400">
-                        VERASCOPE CONSULTATION BOT
+                                <button id="clear-input-btn" class="text-btn" type="button" hidden>Clear input</button>
+                            </div>
+
+                            <form id="verify-form" novalidate>
+                                <div id="panel-text" class="input-panel" role="tabpanel" aria-labelledby="tab-text">
+                                    <label class="sr-only" for="claim-text-input">Article text or claim to analyze</label>
+                                    <textarea
+                                        id="claim-text-input"
+                                        class="desk-textarea"
+                                        rows="6"
+                                        maxlength="50000"
+                                        placeholder="Paste a news article, headline, or forwarded claim to check…"
+                                    ></textarea>
+                                    <div class="input-meta">
+                                        <span id="text-counter" class="mono-meta">0 words · 0 / 50,000 chars</span>
+                                        <span class="shortcut-hint">Ctrl + Enter to analyze</span>
+                                    </div>
+                                </div>
+
+                                <div id="panel-url" class="input-panel" role="tabpanel" aria-labelledby="tab-url" hidden>
+                                    <label class="field-label" for="claim-url-input">Public article link</label>
+                                    <div class="url-field">
+                                        <svg class="url-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <circle cx="12" cy="12" r="10"/>
+                                            <line x1="2" y1="12" x2="22" y2="12"/>
+                                            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                                        </svg>
+                                        <input
+                                            id="claim-url-input"
+                                            class="desk-input"
+                                            type="url"
+                                            inputmode="url"
+                                            autocomplete="off"
+                                            placeholder="https://www.reuters.com/world/..."
+                                        >
+                                    </div>
+                                    <p class="helper-copy">Only public <code>http://</code> and <code>https://</code> pages are fetched. Paywalled or JavaScript-only sites can be pasted under <strong>Paste text</strong>.</p>
+                                </div>
+
+                                <div class="intake-footer">
+                                    <div class="sample-group" aria-label="Sample inputs">
+                                        <span class="sample-label">Try sample:</span>
+                                        <button type="button" class="sample-chip" data-sample="wire">Wire dispatch</button>
+                                        <button type="button" class="sample-chip" data-sample="finance">Finance scam</button>
+                                        <button type="button" class="sample-chip" data-sample="crisis">Crisis rumor</button>
+                                        <button type="button" class="sample-chip" data-sample="sports">Sports report</button>
+                                        <button type="button" class="sample-chip" data-sample="clickbait">Miracle cure</button>
+                                    </div>
+
+                                    <button id="analyze-btn" class="btn-primary" type="submit">
+                                        <svg id="analyze-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                            <circle cx="11" cy="11" r="7"/>
+                                            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                                        </svg>
+                                        <span id="analyze-btn-label">Analyze</span>
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- Inline Error Banner -->
+                        <div id="error-box" class="alert alert-error" role="alert" aria-live="assertive" hidden>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10"/>
+                                <line x1="12" y1="8" x2="12" y2="12"/>
+                                <line x1="12" y1="16" x2="12.01" y2="16"/>
+                            </svg>
+                            <div>
+                                <strong class="alert-title">Could not complete check</strong>
+                                <p id="error-text" class="alert-body"></p>
+                            </div>
+                        </div>
+
+                        <!-- Loading Skeleton -->
+                        <div id="loading-box" class="sheet loading-sheet" aria-busy="true" aria-live="polite" hidden>
+                            <div class="loading-header">
+                                <div class="skel skel-badge"></div>
+                                <div class="skel skel-meta"></div>
+                            </div>
+                            <div class="skel skel-bar"></div>
+                            <div class="skel skel-line"></div>
+                            <div class="skel skel-line skel-short"></div>
+                            <p id="loading-caption" class="loading-caption">Running local TF-IDF classifier and checking article text…</p>
+                        </div>
+
+                        <!-- Empty State before first run -->
+                        <div id="empty-state" class="sheet empty-sheet">
+                            <div class="empty-head">
+                                <h2>Ready for your first check</h2>
+                                <p>Paste a claim above or select one of the sample inputs to generate a full verification dossier.</p>
+                            </div>
+                            <dl class="empty-steps">
+                                <div class="empty-step">
+                                    <dt>Local ML score</dt>
+                                    <dd>Evaluates word patterns against 50,000 TF-IDF features learned from ISOT and BharatFakeNewsKosh.</dd>
+                                </div>
+                                <div class="empty-step">
+                                    <dt>Optional LLM review</dt>
+                                    <dd>When <code>GROQ_API_KEY</code> is set, Llama 3.3 adds semantic reasoning and flags disagreements.</dd>
+                                </div>
+                                <div class="empty-step">
+                                    <dt>Follow-up Q&amp;A</dt>
+                                    <dd>Ask the assistant to summarize the text, explain the score, or suggest sources to cross-check.</dd>
+                                </div>
+                            </dl>
+                        </div>
+
+                        <!-- Verdict Dossier -->
+                        <article id="verdict-box" class="sheet verdict-sheet" aria-live="polite" hidden>
+                            <div class="verdict-top">
+                                <div class="verdict-identity">
+                                    <span id="verdict-badge" class="verdict-badge">REAL</span>
+                                    <div class="verdict-score-wrap">
+                                        <span id="verdict-confidence" class="verdict-confidence">—</span>
+                                        <span class="verdict-score-label">combined confidence</span>
+                                    </div>
+                                </div>
+                                <div class="verdict-meta">
+                                    <span id="verdict-domain-badge" class="meta-badge">General</span>
+                                    <span id="verdict-lang-badge" class="meta-badge">English</span>
+                                    <span id="verdict-engine-badge" class="engine-badge">Local ML</span>
+                                    <span id="verdict-case-id" class="mono-meta">CASE —</span>
+                                </div>
+                            </div>
+
+                            <!-- Probability Balance Bar -->
+                            <div class="balance-block">
+                                <div class="balance-labels">
+                                    <span id="prob-fake-label">FAKE lean: —</span>
+                                    <span id="prob-real-label">REAL lean: —</span>
+                                </div>
+                                <div class="balance-track" role="img" aria-label="Probability balance between fake and real">
+                                    <div id="balance-fake-fill" class="balance-fake" style="width: 50%"></div>
+                                    <div id="balance-real-fill" class="balance-real" style="width: 50%"></div>
+                                    <div class="balance-mid" aria-hidden="true"></div>
+                                </div>
+                            </div>
+
+                            <!-- Disagreement / Offline / Language Notice -->
+                            <div id="verdict-notice" class="alert alert-warn" hidden>
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                                    <line x1="12" y1="9" x2="12" y2="13"/>
+                                    <line x1="12" y1="17" x2="12.01" y2="17"/>
+                                </svg>
+                                <p id="verdict-notice-text" class="alert-body"></p>
+                            </div>
+
+                            <!-- Dossier Actions (Copy / Download / Print) -->
+                            <div class="dossier-actions no-print">
+                                <button id="copy-report-btn" class="action-btn" type="button">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                                    </svg>
+                                    <span>Copy summary</span>
+                                </button>
+                                <button id="download-report-btn" class="action-btn" type="button">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                        <polyline points="7 10 12 15 17 10"/>
+                                        <line x1="12" y1="15" x2="12" y2="3"/>
+                                    </svg>
+                                    <span>Export .md</span>
+                                </button>
+                                <button id="print-report-btn" class="action-btn" type="button">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="6 9 6 2 18 2 18 9"/>
+                                        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+                                        <rect x="6" y="14" width="12" height="8"/>
+                                    </svg>
+                                    <span>Print</span>
+                                </button>
+                            </div>
+
+                            <!-- Reasoning Summary -->
+                            <div class="dossier-block">
+                                <h3 class="block-title">Analysis summary</h3>
+                                <p id="verdict-reasoning" class="reasoning-text"></p>
+                            </div>
+
+                            <!-- Dual-engine Signal Breakdown -->
+                            <div id="signal-grid" class="signal-grid" hidden>
+                                <div id="signal-ml" class="signal-cell" hidden>
+                                    <div class="signal-head">
+                                        <span class="signal-name">Local ML classifier</span>
+                                        <span id="signal-ml-verdict" class="mini-badge">—</span>
+                                    </div>
+                                    <p id="signal-ml-detail" class="signal-detail"></p>
+                                </div>
+                                <div id="signal-llm" class="signal-cell" hidden>
+                                    <div class="signal-head">
+                                        <span class="signal-name">Groq LLM review</span>
+                                        <span id="signal-llm-verdict" class="mini-badge">—</span>
+                                    </div>
+                                    <p id="signal-llm-detail" class="signal-detail"></p>
+                                </div>
+                                <div id="signal-transformer" class="signal-cell" hidden>
+                                    <div class="signal-head">
+                                        <span class="signal-name">Transformer model</span>
+                                        <span id="signal-transformer-verdict" class="mini-badge">—</span>
+                                    </div>
+                                    <p id="signal-transformer-detail" class="signal-detail"></p>
+                                </div>
+                            </div>
+
+                            <!-- Top Lexical Signals -->
+                            <div id="terms-block" class="dossier-block" hidden>
+                                <div class="block-title-row">
+                                    <h3 class="block-title">Top lexical signals</h3>
+                                    <span class="block-hint">Terms with highest TF-IDF weight in the local model</span>
+                                </div>
+                                <ul id="terms-list" class="terms-list"></ul>
+                            </div>
+
+                            <!-- Writing Style & Attribution Cues -->
+                            <div id="cues-block" class="cues-panel" hidden>
+                                <div class="cues-head">
+                                    <h3 class="block-title">Writing &amp; attribution cues</h3>
+                                    <span id="sensational-badge" class="cue-meter-badge">Sensationalism: Low</span>
+                                </div>
+                                <ul id="cues-list" class="cues-list"></ul>
+                            </div>
+
+                            <!-- Inline Highlighted Article Review -->
+                            <details id="highlight-panel" class="source-preview" hidden>
+                                <summary class="source-summary">
+                                    <span>Highlighted text review</span>
+                                    <span class="mono-meta">Click to inspect cues in context</span>
+                                </summary>
+                                <div class="source-body">
+                                    <div class="highlight-legend" aria-label="Highlight color key">
+                                        <span class="legend-item"><mark class="hl-real">word</mark> REAL signal</span>
+                                        <span class="legend-item"><mark class="hl-fake">word</mark> FAKE signal</span>
+                                        <span class="legend-item"><mark class="hl-warn">phrase</mark> Urgency cue</span>
+                                    </div>
+                                    <p id="highlighted-text" class="highlighted-text"></p>
+                                </div>
+                            </details>
+
+                            <!-- Live Fact-Check Matches (when Google Fact Check API key is set) -->
+                            <div id="fact-checks-block" class="dossier-block" hidden>
+                                <div class="block-title-row">
+                                    <h3 class="block-title">Published fact-checks</h3>
+                                    <span class="block-hint">From Google Fact Check Tools API</span>
+                                </div>
+                                <ul id="fact-checks-list" class="fact-check-list"></ul>
+                            </div>
+
+                            <!-- Extracted Verifiable Claims & Lateral Search -->
+                            <div id="claims-block" class="dossier-block" hidden>
+                                <div class="block-title-row">
+                                    <h3 class="block-title">Cross-check key claims</h3>
+                                    <span class="block-hint">Open independent searches in a new tab</span>
+                                </div>
+                                <ul id="claims-list" class="claims-list"></ul>
+                            </div>
+
+                            <!-- Verdict Feedback Bar -->
+                            <div class="feedback-bar no-print">
+                                <span class="feedback-label">Was this verdict accurate?</span>
+                                <div class="feedback-actions">
+                                    <button id="fb-agree-btn" class="feedback-btn" type="button" data-vote="agree">Looks right</button>
+                                    <button id="fb-disagree-btn" class="feedback-btn" type="button" data-vote="disagree">Seems wrong</button>
+                                </div>
+                                <span id="feedback-status" class="feedback-status" role="status" aria-live="polite" hidden></span>
+                            </div>
+
+                            <!-- Extracted Article Preview (URL mode) -->
+                            <details id="source-preview" class="source-preview" hidden>
+                                <summary class="source-summary">
+                                    <span>Extracted article preview</span>
+                                    <span id="source-word-count" class="mono-meta"></span>
+                                </summary>
+                                <div class="source-body">
+                                    <div class="source-meta-line">
+                                        <strong id="source-title" class="source-title"></strong>
+                                        <a id="source-link" class="source-link" href="#" target="_blank" rel="noopener noreferrer">Open original</a>
+                                    </div>
+                                    <p id="source-snippet" class="source-snippet"></p>
+                                </div>
+                            </details>
+
+                            <!-- Integrated Follow-up Assistant -->
+                            <section class="consult-panel" aria-labelledby="consult-heading">
+                                <div class="consult-header">
+                                    <div>
+                                        <h3 id="consult-heading" class="block-title">Ask Verascope about this result</h3>
+                                        <p class="consult-sub">Explains the fixed verdict above, summarizes text, and suggests manual verification steps.</p>
+                                    </div>
+                                    <button id="clear-chat-btn" class="text-btn" type="button" hidden>Clear chat</button>
+                                </div>
+
+                                <div class="quick-prompts" aria-label="Suggested follow-up questions">
+                                    <button type="button" class="prompt-chip" data-prompt="Explain why this verdict makes sense or could be wrong.">Why this verdict?</button>
+                                    <button type="button" class="prompt-chip" data-prompt="Summarize the key claims made in this text.">Summarize claims</button>
+                                    <button type="button" class="prompt-chip" data-prompt="How should I independently verify this story?">How to verify</button>
+                                </div>
+
+                                <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-label="Conversation with Verascope assistant"></div>
+
+                                <form id="chat-form" class="chat-form" novalidate>
+                                    <label class="sr-only" for="bot-input">Ask a follow-up question</label>
+                                    <input
+                                        id="bot-input"
+                                        class="chat-input"
+                                        type="text"
+                                        maxlength="2000"
+                                        autocomplete="off"
+                                        placeholder="Ask a follow-up question…"
+                                    >
+                                    <button id="bot-send-btn" class="btn-secondary" type="submit">Send</button>
+                                </form>
+                                <p id="chat-hint" class="chat-hint" hidden></p>
+                            </section>
+                        </article>
                     </div>
-                    <p class="text-slate-400 text-xs">
-                        Have questions about this analysis? Ask follow-up details below:
-                    </p>
 
-                    <div id="chat-messages" class="space-y-3 max-h-60 overflow-y-auto pr-1"></div>
+                    <!-- Right Rail -->
+                    <aside class="desk-rail" aria-label="Session history and verification checklist">
+                        <section class="rail-panel">
+                            <div class="rail-head">
+                                <h2>Recent checks</h2>
+                                <button id="clear-history-btn" class="text-btn" type="button" hidden>Clear</button>
+                            </div>
+                            <div id="history-controls" class="history-controls" hidden>
+                                <input id="history-search" class="history-search" type="search" placeholder="Filter checks…" aria-label="Filter recent checks">
+                                <div class="history-filters" role="group" aria-label="Filter by verdict">
+                                    <button type="button" class="filter-chip is-active" data-filter="ALL">All</button>
+                                    <button type="button" class="filter-chip" data-filter="REAL">REAL</button>
+                                    <button type="button" class="filter-chip" data-filter="FAKE">FAKE</button>
+                                </div>
+                            </div>
+                            <p id="history-empty" class="rail-empty">Checks saved in this browser appear here so you can filter, compare, and reopen them.</p>
+                            <ul id="history-list" class="history-list" hidden></ul>
+                        </section>
 
-                    <div class="flex items-center gap-2">
-                        <input type="text" id="bot-input" onkeypress="handleKeyPress(event)" placeholder="Ask a question..." class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-slate-200 focus:outline-none focus:border-cyan-500/60 focus:ring-1 focus:ring-cyan-500/60 placeholder-slate-500 font-sans">
-                        <button onclick="askBot()" class="px-5 py-2.5 bg-slate-800 hover:bg-cyan-600 text-cyan-300 hover:text-white font-semibold text-sm rounded-xl border border-slate-700 transition-all">
-                            Ask
+                        <section class="rail-panel">
+                            <div class="rail-head">
+                                <h2>Verify before sharing</h2>
+                            </div>
+                            <ol class="checklist">
+                                <li>
+                                    <strong>Check the source</strong>
+                                    <span>Look for named reporters, dates, and an editorial policy rather than anonymous posts.</span>
+                                </li>
+                                <li>
+                                    <strong>Read laterally</strong>
+                                    <span>Search the core claim in a new tab to see if independent outlets report the same facts.</span>
+                                </li>
+                                <li>
+                                    <strong>Watch for emotional urgency</strong>
+                                    <span>Phrases like “share before deleted” or miracle claims warrant extra skepticism.</span>
+                                </li>
+                                <li>
+                                    <strong>Check fact-checkers</strong>
+                                    <span>Search IFCN-verified desks such as Reuters Fact Check, Alt News, PolitiFact, or Snopes.</span>
+                                </li>
+                            </ol>
+                        </section>
+                    </aside>
+                </div>
+            </div>
+        </section>
+
+        <!-- Methodology & Pipeline -->
+        <section id="how-it-works" class="info-section">
+            <div class="container">
+                <div class="section-head">
+                    <h2>How Verascope works</h2>
+                    <p>Built on a straightforward, inspectable pipeline rather than black-box claims.</p>
+                </div>
+
+                <div class="methodology-grid">
+                    <div class="method-item">
+                        <h3>1. Safe text extraction</h3>
+                        <p>URL checks validate public <code>http(s)</code> addresses across redirects to prevent private-network requests, cap downloads at 2 MB, and parse HTML using <code>newspaper3k</code> with a boilerplate-stripped <code>BeautifulSoup</code> fallback.</p>
+                    </div>
+                    <div class="method-item">
+                        <h3>2. Local TF-IDF classifier</h3>
+                        <p>A 50,000-feature <code>TfidfVectorizer</code> and <code>LogisticRegression</code> model runs instantly offline, trained on ISOT (~44,900 English political/world articles) and BharatFakeNewsKosh (~26,200 translated Indian fact-checked claims).</p>
+                    </div>
+                    <div class="method-item">
+                        <h3>3. Optional LLM, transformer &amp; extension</h3>
+                        <p>Enable <code>GROQ_API_KEY</code> or <code>VERASCOPE_USE_TRANSFORMER=true</code> (<code>mDeBERTa-v3</code>) for native multilingual classification across 100+ languages without pre-translation. Load the Manifest V3 <code>extension/</code> folder in Chrome/Edge for one-click checks.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Real API Reference -->
+        <section id="api-docs" class="info-section">
+            <div class="container">
+                <div class="section-head">
+                    <h2>REST API reference</h2>
+                    <p>The frontend calls these exact Flask endpoints. Copy a request example to test locally on port 5000.</p>
+                </div>
+
+                <div class="sheet api-sheet">
+                    <div class="api-tabs" role="tablist" aria-label="API endpoints">
+                        <button class="api-tab is-active" type="button" role="tab" aria-selected="true" data-endpoint="predict-text">
+                            <span class="method-tag method-post">POST</span>
+                            <span>/api/predict-text</span>
+                        </button>
+                        <button class="api-tab" type="button" role="tab" aria-selected="false" data-endpoint="predict-url">
+                            <span class="method-tag method-post">POST</span>
+                            <span>/api/predict-url</span>
+                        </button>
+                        <button class="api-tab" type="button" role="tab" aria-selected="false" data-endpoint="chat">
+                            <span class="method-tag method-post">POST</span>
+                            <span>/api/chat</span>
+                        </button>
+                        <button class="api-tab" type="button" role="tab" aria-selected="false" data-endpoint="feedback">
+                            <span class="method-tag method-post">POST</span>
+                            <span>/api/feedback</span>
+                        </button>
+                        <button class="api-tab" type="button" role="tab" aria-selected="false" data-endpoint="health">
+                            <span class="method-tag method-get">GET</span>
+                            <span>/health</span>
                         </button>
                     </div>
-                </div>
-            </div>
-        </div>
-    </section>
 
-    <!-- FEATURES SECTION -->
-    <section id="features" class="py-20 px-6 lg:px-12 max-w-7xl mx-auto">
-        <div class="text-center space-y-4 mb-16">
-            <span class="text-xs font-mono uppercase tracking-[0.25em] text-cyan-400">Engine Features</span>
-            <h2 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">Built for Truth & Speed</h2>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div class="glass-panel p-8 rounded-3xl border border-white/10 hover:border-cyan-500/30 transition-all">
-                <div class="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 mb-6">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-                    </svg>
-                </div>
-                <h3 class="text-xl font-bold text-white mb-3">Sub-Second Processing</h3>
-                <p class="text-slate-400 text-sm leading-relaxed">
-                    Parallel LLM claim decomposing engine evaluates source integrity across global news feeds in under 800 milliseconds.
-                </p>
-            </div>
-
-            <div class="glass-panel p-8 rounded-3xl border border-white/10 hover:border-cyan-500/30 transition-all">
-                <div class="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 mb-6">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-                    </svg>
-                </div>
-                <h3 class="text-xl font-bold text-white mb-3">Primary Source Trace</h3>
-                <p class="text-slate-400 text-sm leading-relaxed">
-                    Tracks statements directly back to raw data repositories, official press releases, wire services, and peer-reviewed journals.
-                </p>
-            </div>
-
-            <div class="glass-panel p-8 rounded-3xl border border-white/10 hover:border-cyan-500/30 transition-all">
-                <div class="w-12 h-12 rounded-2xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400 mb-6">
-                    <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
-                    </svg>
-                </div>
-                <h3 class="text-xl font-bold text-white mb-3">Bias & Emotion Metrics</h3>
-                <p class="text-slate-400 text-sm leading-relaxed">
-                    Evaluates sensationalism indices, emotional polarization, and linguistic markers to highlight sensational narrative spin.
-                </p>
-            </div>
-        </div>
-    </section>
-
-    <!-- CODE & API SECTION (With Layout Overflow Fixes) -->
-    <section id="api" class="py-20 px-6 lg:px-12 max-w-7xl mx-auto border-t border-white/10">
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-            <div class="space-y-6">
-                <span class="text-xs font-mono uppercase tracking-[0.25em] text-cyan-400">Developer Access</span>
-                <h2 class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">Integrate Fact-Checking via REST API</h2>
-                <p class="text-slate-400 text-sm leading-relaxed">
-                    Deploy Verascope analysis into your applications, content moderation systems, or editorial workflows with simple JSON responses and high rate limits.
-                </p>
-                <div class="flex flex-wrap items-center gap-3 text-xs font-mono text-slate-400">
-                    <span class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-cyan-300 font-semibold">POST /v1/verify</span>
-                    <span class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800">Latency: ~180ms</span>
-                </div>
-            </div>
-
-            <!-- min-w-0 added here prevents grid blowout on mobile screen sizes -->
-            <div class="min-w-0 w-full bg-slate-900/90 rounded-2xl p-5 sm:p-6 border border-slate-800 font-mono text-xs leading-relaxed shadow-2xl overflow-x-auto">
-<pre class="text-cyan-300 whitespace-pre"><code>{
-  <span class="text-purple-400">"status"</span>: <span class="text-emerald-400">"success"</span>,
-  <span class="text-purple-400">"confidence_score"</span>: <span class="text-amber-400">0.964</span>,
-  <span class="text-purple-400">"verdict"</span>: <span class="text-emerald-400">"VERIFIED_REAL"</span>,
-  <span class="text-purple-400">"claim_summary"</span>: <span class="text-emerald-400">"Cross-checked across wire services."</span>,
-  <span class="text-purple-400">"sources_analyzed"</span>: <span class="text-amber-400">14</span>,
-  <span class="text-purple-400">"bias_index"</span>: {
-    <span class="text-purple-400">"sensationalism"</span>: <span class="text-amber-400">0.04</span>,
-    <span class="text-purple-400">"emotional_polarity"</span>: <span class="text-emerald-400">"neutral"</span>
-  }
-}</code></pre>
-            </div>
-        </div>
-    </section>
-
-    <!-- FAQ SECTION -->
-    <section id="faq" class="relative py-20 px-6 lg:px-12 border-t border-white/10">
-        <div class="max-w-4xl mx-auto">
-            <div class="text-center space-y-4 mb-16">
-                <span class="text-xs font-mono uppercase tracking-[0.25em] text-cyan-400">Frequently Asked Questions</span>
-                <h2 class="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">Understanding Verascope</h2>
-            </div>
-
-            <div class="space-y-4">
-                <div class="bg-slate-900/60 border border-slate-800 rounded-2xl overflow-hidden">
-                    <button onclick="toggleFaq(1)" class="w-full flex items-center justify-between p-6 text-left font-semibold text-white focus:outline-none" aria-expanded="false" id="faq-btn-1">
-                        <span>How does Verascope verify news claims so quickly?</span>
-                        <svg id="faq-icon-1" class="w-5 h-5 text-cyan-400 transform transition-transform duration-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                        </svg>
-                    </button>
-                    <div id="faq-ans-1" class="faq-answer px-6 pb-0 text-sm text-slate-400 leading-relaxed">
-                        <div class="pb-6">
-                            Verascope utilizes a multi-threaded parallel processing pipeline. When input is received, our LLMs parse the text into core claim components, simultaneously querying cross-referenced databases, news agency archives, and official statements in under two seconds.
+                    <div class="api-content">
+                        <div class="api-desc-row">
+                            <p id="api-desc" class="api-desc">Classify raw article text or a headline using the hybrid engine (or local ML offline).</p>
+                            <button id="copy-curl-btn" class="btn-secondary btn-compact" type="button">Copy curl</button>
                         </div>
-                    </div>
-                </div>
 
-                <div class="bg-slate-900/60 border border-slate-800 rounded-2xl overflow-hidden">
-                    <button onclick="toggleFaq(2)" class="w-full flex items-center justify-between p-6 text-left font-semibold text-white focus:outline-none" aria-expanded="false" id="faq-btn-2">
-                        <span>Can Verascope detect AI-generated media and deepfakes?</span>
-                        <svg id="faq-icon-2" class="w-5 h-5 text-cyan-400 transform transition-transform duration-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                        </svg>
-                    </button>
-                    <div id="faq-ans-2" class="faq-answer px-6 pb-0 text-sm text-slate-400 leading-relaxed">
-                        <div class="pb-6">
-                            Yes. Verascope checks syntactic text patterns and image artifacts associated with synthetic media generators to detect both AI-generated text passages and manipulated imagery.
-                        </div>
-                    </div>
-                </div>
-
-                <div class="bg-slate-900/60 border border-slate-800 rounded-2xl overflow-hidden">
-                    <button onclick="toggleFaq(3)" class="w-full flex items-center justify-between p-6 text-left font-semibold text-white focus:outline-none" aria-expanded="false" id="faq-btn-3">
-                        <span>Is Verascope politically unbiased?</span>
-                        <svg id="faq-icon-3" class="w-5 h-5 text-cyan-400 transform transition-transform duration-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                        </svg>
-                    </button>
-                    <div id="faq-ans-3" class="faq-answer px-6 pb-0 text-sm text-slate-400 leading-relaxed">
-                        <div class="pb-6">
-                            Our algorithm evaluates factual claims against primary, verifiable documentation and raw datasets rather than commentary or opinion pieces, keeping bias scores low and transparency high.
+                        <div class="code-grid">
+                            <div class="code-block-wrap">
+                                <span class="code-label">Request</span>
+                                <pre class="code-block"><code id="api-request-code"></code></pre>
+                            </div>
+                            <div class="code-block-wrap">
+                                <span class="code-label">Response</span>
+                                <pre class="code-block"><code id="api-response-code"></code></pre>
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
-        </div>
-    </section>
+        </section>
 
-    <!-- FOOTER -->
-    <footer class="border-t border-white/10 bg-slate-950 py-12 px-6 lg:px-12 text-slate-400 text-sm">
-        <div class="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-6">
-            <div class="flex items-center gap-3">
-                <span class="tracking-[0.2em] font-extrabold text-lg text-white">VERASCOPE</span>
-                <span class="text-xs text-slate-500 font-mono">© 2026 Verascope AI, Inc. All rights reserved.</span>
+        <!-- Honest Limitations & FAQ -->
+        <section id="limits" class="info-section">
+            <div class="container faq-container">
+                <div class="section-head">
+                    <h2>Limitations &amp; FAQ</h2>
+                    <p>What Verascope can and cannot reliably tell you.</p>
+                </div>
+
+                <div class="faq-list">
+                    <details class="faq-item">
+                        <summary>Does Verascope verify breaking facts live on the web?</summary>
+                        <p>No. The local ML model compares word distribution against historical datasets (ISOT and BharatFakeNewsKosh), and the optional LLM evaluates plausibility and style using its training knowledge. Neither searches live news feeds or government registries.</p>
+                    </details>
+                    <details class="faq-item">
+                        <summary>What happens if GROQ_API_KEY is missing or Groq is down?</summary>
+                        <p>Verascope never silently substitutes a fake verdict. Prediction endpoints automatically fall back to the bundled TF-IDF + Logistic Regression model and display a clear notice. Only the follow-up chat endpoint requires a Groq key.</p>
+                    </details>
+                    <details class="faq-item">
+                        <summary>Why might the local ML model misclassify real articles?</summary>
+                        <p>Because the ISOT dataset leans heavily on 2016–2017 Reuters reporting, the local model gives extra weight to wire-service phrasing (such as “reuters”, “said”, or day-of-week datelines). Satire, short headlines, sports, finance, or non-US outlets can be misclassified — inspect the top lexical signals and disagreement notice.</p>
+                    </details>
+                    <details class="faq-item">
+                        <summary>Can Verascope detect deepfakes, AI images, or manipulated video?</summary>
+                        <p>No. Verascope analyzes English text only. It cannot inspect images, audio, video, screenshots, or synthetic media metadata.</p>
+                    </details>
+                </div>
             </div>
+        </section>
+    </main>
 
-            <div class="flex items-center gap-6 text-xs font-medium">
-                <a href="#" class="hover:text-cyan-400 transition-colors">Privacy Policy</a>
-                <a href="#" class="hover:text-cyan-400 transition-colors">Terms of Service</a>
-                <a href="#" class="hover:text-cyan-400 transition-colors">Security Audit</a>
-                <a href="#" class="hover:text-cyan-400 transition-colors">Contact Support</a>
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <div class="footer-brand">
+                <span class="footer-wordmark">VERASCOPE</span>
+                <p>Open-source ML fake news detection demo. Always confirm important claims with primary sources and certified fact-checkers.</p>
+            </div>
+            <div class="footer-links">
+                <a href="#main-desk">Verification Desk</a>
+                <a href="#api-docs">API Docs</a>
+                <a href="#limits">Limitations</a>
+                <a href="https://github.com/shaswatmishra346-web/fake-news-detector" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
             </div>
         </div>
     </footer>
 
-    <!-- JAVASCRIPT -->
-    <script>
-        function escapeHTML(str) {
-            return str.replace(/[&<>'"]/g, 
-                tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
-            );
-        }
-
-        const menuBtn = document.getElementById('menu-btn');
-        const mobileMenu = document.getElementById('mobile-menu');
-        const hamburgerIcon = document.getElementById('hamburger-icon');
-        const closeIcon = document.getElementById('close-icon');
-
-        menuBtn.addEventListener('click', () => {
-            const isHidden = mobileMenu.classList.contains('hidden');
-            if (isHidden) {
-                mobileMenu.classList.remove('hidden');
-                mobileMenu.classList.add('flex');
-                hamburgerIcon.classList.add('hidden');
-                closeIcon.classList.remove('hidden');
-                menuBtn.setAttribute('aria-expanded', 'true');
-            } else {
-                mobileMenu.classList.add('hidden');
-                mobileMenu.classList.remove('flex');
-                hamburgerIcon.classList.remove('hidden');
-                closeIcon.classList.add('hidden');
-                menuBtn.setAttribute('aria-expanded', 'false');
-            }
-        });
-
-        document.querySelectorAll('.mobile-nav-link').forEach(link => {
-            link.addEventListener('click', () => {
-                mobileMenu.classList.add('hidden');
-                mobileMenu.classList.remove('flex');
-                hamburgerIcon.classList.remove('hidden');
-                closeIcon.classList.add('hidden');
-                menuBtn.setAttribute('aria-expanded', 'false');
-            });
-        });
-
-        function switchTab(mode) {
-            const tabText = document.getElementById('tab-text');
-            const tabUrl = document.getElementById('tab-url');
-            const viewText = document.getElementById('view-text');
-            const viewUrl = document.getElementById('view-url');
-
-            if (mode === 'text') {
-                tabText.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-cyan-500/20 text-cyan-400 border border-cyan-500/40';
-                tabUrl.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all text-slate-400 hover:text-white hover:bg-white/5 border border-transparent';
-                viewText.classList.remove('hidden');
-                viewUrl.classList.add('hidden');
-            } else {
-                tabUrl.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all bg-cyan-500/20 text-cyan-400 border border-cyan-500/40';
-                tabText.className = 'px-4 py-2 rounded-xl text-sm font-semibold transition-all text-slate-400 hover:text-white hover:bg-white/5 border border-transparent';
-                viewUrl.classList.remove('hidden');
-                viewText.classList.add('hidden');
-            }
-        }
-
-        // Keep track of the last analyzed article so the chatbot has context
-        let lastAnalysis = { text: '', label: '', confidence: 0 };
-
-        async function runVerification() {
-            const verdictBox = document.getElementById('verdict-box');
-            const loadingBox = document.getElementById('loading-box');
-            const errorBox = document.getElementById('error-box');
-            const errorText = document.getElementById('error-text');
-
-            verdictBox.classList.add('hidden');
-            errorBox.classList.add('hidden');
-
-            const isTextMode = !document.getElementById('view-text').classList.contains('hidden');
-
-            let endpoint, body;
-            if (isTextMode) {
-                const text = document.getElementById('claim-text-input').value.trim();
-                if (!text) {
-                    errorText.textContent = 'Please paste some text to analyze.';
-                    errorBox.classList.remove('hidden');
-                    return;
-                }
-                endpoint = '/api/predict-text';
-                body = { text };
-            } else {
-                const url = document.getElementById('claim-url-input').value.trim();
-                if (!url) {
-                    errorText.textContent = 'Please enter a URL to analyze.';
-                    errorBox.classList.remove('hidden');
-                    return;
-                }
-                endpoint = '/api/predict-url';
-                body = { url };
-            }
-
-            loadingBox.classList.remove('hidden');
-            loadingBox.scrollIntoView({ behavior: 'smooth' });
-
-            try {
-                const res = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                });
-                const data = await res.json();
-
-                loadingBox.classList.add('hidden');
-
-                if (!data.success) {
-                    errorText.textContent = data.error || 'Something went wrong analyzing this.';
-                    errorBox.classList.remove('hidden');
-                    return;
-                }
-
-                // Save context for the chatbot
-                lastAnalysis.text = data.extracted_text || body.text || '';
-                lastAnalysis.label = data.label;
-                lastAnalysis.confidence = data.confidence;
-
-                // Reset chat history when a new article is analyzed
-                document.getElementById('chat-messages').innerHTML = '';
-
-                renderVerdict(data);
-                verdictBox.classList.remove('hidden');
-                verdictBox.scrollIntoView({ behavior: 'smooth' });
-            } catch (err) {
-                loadingBox.classList.add('hidden');
-                errorText.textContent = 'Could not reach the server. Please try again.';
-                errorBox.classList.remove('hidden');
-            }
-        }
-
-        function renderVerdict(data) {
-            const labelEl = document.getElementById('verdict-label');
-            const confEl = document.getElementById('verdict-confidence');
-            const reasoningEl = document.getElementById('verdict-reasoning');
-
-            const isReal = data.label === 'REAL';
-            labelEl.textContent = `VERDICT: ${data.label}`;
-            labelEl.className = isReal
-                ? 'px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 font-mono text-xs font-bold tracking-wide'
-                : 'px-3 py-1 rounded-full bg-red-500/20 border border-red-500/40 text-red-400 font-mono text-xs font-bold tracking-wide';
-
-            const pct = (data.confidence * 100).toFixed(1);
-            confEl.textContent = `${pct}% Confidence Score`;
-
-            reasoningEl.textContent = data.reasoning || 'No additional details provided.';
-        }
-
-        function handleKeyPress(e) {
-            if (e.key === 'Enter') {
-                askBot();
-            }
-        }
-
-        // Running chat history sent to /api/chat so it has conversational context
-        let chatHistory = [];
-
-        async function askBot() {
-            const inputEl = document.getElementById('bot-input');
-            const chatContainer = document.getElementById('chat-messages');
-            const rawText = inputEl.value.trim();
-
-            if (!rawText) return;
-
-            if (!lastAnalysis.label) {
-                const warnHtml = `
-                    <div class="flex justify-start">
-                        <div class="bg-slate-800/90 border border-slate-700 text-slate-300 text-xs px-3 py-2.5 rounded-xl max-w-[85%] leading-relaxed">
-                            <span class="text-cyan-400 font-semibold block mb-1">Verascope Bot:</span>
-                            Please run an analysis first, then I can answer questions about it.
-                        </div>
-                    </div>
-                `;
-                chatContainer.insertAdjacentHTML('beforeend', warnHtml);
-                chatContainer.scrollTop = chatContainer.scrollHeight;
-                return;
-            }
-
-            const userText = escapeHTML(rawText);
-            const userMsgHtml = `
-                <div class="flex justify-end">
-                    <div class="bg-cyan-600/30 border border-cyan-500/40 text-cyan-200 text-xs px-3 py-2 rounded-xl max-w-[85%] break-words">
-                        ${userText}
-                    </div>
-                </div>
-            `;
-            chatContainer.insertAdjacentHTML('beforeend', userMsgHtml);
-            inputEl.value = '';
-            chatContainer.scrollTop = chatContainer.scrollHeight;
-
-            // Typing indicator
-            const typingId = 'typing-' + Date.now();
-            const typingHtml = `
-                <div class="flex justify-start" id="${typingId}">
-                    <div class="bg-slate-800/90 border border-slate-700 text-slate-400 text-xs px-3 py-2.5 rounded-xl">
-                        Verascope Bot is typing…
-                    </div>
-                </div>
-            `;
-            chatContainer.insertAdjacentHTML('beforeend', typingHtml);
-            chatContainer.scrollTop = chatContainer.scrollHeight;
-
-            try {
-                const res = await fetch('/api/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        user_message: rawText,
-                        news_text: lastAnalysis.text,
-                        prediction: lastAnalysis.label,
-                        confidence: lastAnalysis.confidence,
-                        history: chatHistory
-                    })
-                });
-                const data = await res.json();
-
-                document.getElementById(typingId)?.remove();
-
-                const botReply = data.success
-                    ? data.chatbot_reply
-                    : (data.error || 'Something went wrong. Please try again.');
-
-                const botMsgHtml = `
-                    <div class="flex justify-start">
-                        <div class="bg-slate-800/90 border border-slate-700 text-slate-300 text-xs px-3 py-2.5 rounded-xl max-w-[85%] leading-relaxed">
-                            <span class="text-cyan-400 font-semibold block mb-1">Verascope Bot:</span>
-                            ${escapeHTML(botReply)}
-                        </div>
-                    </div>
-                `;
-                chatContainer.insertAdjacentHTML('beforeend', botMsgHtml);
-                chatContainer.scrollTop = chatContainer.scrollHeight;
-
-                if (data.success) {
-                    chatHistory.push({ role: 'user', content: rawText });
-                    chatHistory.push({ role: 'assistant', content: data.chatbot_reply });
-                }
-            } catch (err) {
-                document.getElementById(typingId)?.remove();
-                const errHtml = `
-                    <div class="flex justify-start">
-                        <div class="bg-slate-800/90 border border-slate-700 text-slate-300 text-xs px-3 py-2.5 rounded-xl max-w-[85%] leading-relaxed">
-                            <span class="text-cyan-400 font-semibold block mb-1">Verascope Bot:</span>
-                            Could not reach the server. Please try again.
-                        </div>
-                    </div>
-                `;
-                chatContainer.insertAdjacentHTML('beforeend', errHtml);
-                chatContainer.scrollTop = chatContainer.scrollHeight;
-            }
-        }
-
-        function toggleFaq(id) {
-            const ans = document.getElementById(`faq-ans-${id}`);
-            const icon = document.getElementById(`faq-icon-${id}`);
-            const btn = document.getElementById(`faq-btn-${id}`);
-            
-            const isOpen = ans.style.maxHeight && ans.style.maxHeight !== '0px';
-
-            document.querySelectorAll('.faq-answer').forEach(el => {
-                el.style.maxHeight = '0px';
-            });
-            document.querySelectorAll('[id^="faq-icon-"]').forEach(el => {
-                el.classList.remove('rotate-180');
-            });
-            document.querySelectorAll('[id^="faq-btn-"]').forEach(el => {
-                el.setAttribute('aria-expanded', 'false');
-            });
-
-            if (!isOpen) {
-                ans.style.maxHeight = ans.scrollHeight + 'px';
-                icon.classList.add('rotate-180');
-                btn.setAttribute('aria-expanded', 'true');
-            }
-        }
-    </script>
+    <script src="{{ url_for('static', filename='js/app.js') }}?v=2.2" defer></script>
 </body>
 </html>
