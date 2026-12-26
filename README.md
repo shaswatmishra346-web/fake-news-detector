@@ -49,7 +49,7 @@
 
 | Capability | Description |
 |---|---|
-| **Photo, Screenshot & Video Checks** | Upload photos, screenshots, or videos (`POST /api/predict-media`). Browser-side image compression and 4-keyframe video sampling work seamlessly on serverless hosts, paired with EXIF/metadata inspection, **Groq Vision** OCR/cues (`meta-llama/llama-4-scout-17b-16e-instruct`), and reverse search links. |
+| **Photo, Screenshot & Video Checks** | Upload photos, screenshots, or videos (`POST /api/predict-media`). Browser-side image compression and 3-keyframe video sampling work seamlessly on serverless hosts, paired with EXIF/metadata inspection, **Groq Vision** OCR/cues (`qwen/qwen3.8-27b`), and reverse search links. |
 | **Hybrid Multi-Engine Analysis** | Always runs the local TF-IDF classifier on English text, optionally combines it with Groq LLM and/or a Hugging Face transformer, and prominently flags engine disagreements. |
 | **Top Lexical Signals & Highlighting** | Surfaces the highest-impact TF-IDF terms pushing toward `REAL` or `FAKE` and safely highlights matched words and urgency cues directly inside the analyzed text. |
 | **Domain Classification & Risk Cues** | Detects **Sports**, **Finance & Markets**, **Crisis & Conflict**, or **General News** and applies domain-specific misinformation red flags (e.g., pump-and-dump phrasing, crisis panic cues, rigged-match rumors). |
@@ -132,7 +132,7 @@ docker run -p 5000:5000 --env-file .env verascope
 |---|---|---|
 | `POST` | `/api/predict-text` | Analyze raw article text (max 50,000 chars). Returns verdict, confidence, engine, domain, language, lexical `top_terms`, `cues`, `key_claims`, and optional `fact_checks`. |
 | `POST` | `/api/predict-url` | Safely fetch a public `http(s)` article URL, extract text, and return the full dossier plus `title`, `source_url`, and `extracted_text`. |
-| `POST` | `/api/predict-media` | Inspect uploaded photos, screenshots, or up to 4 client-extracted video keyframes (EXIF/metadata + Groq Vision OCR/cues + text verification). |
+| `POST` | `/api/predict-media` | Inspect uploaded photos, screenshots, or up to 3 client-extracted video keyframes (EXIF/metadata + Groq Vision OCR/cues + text verification). |
 | `POST` | `/api/chat` | Answer follow-up questions grounded in an existing verdict (`GROQ_API_KEY` required). |
 | `POST` | `/api/feedback` | Save local `agree` / `disagree` verdict feedback to `feedback_log.jsonl`. |
 | `GET` | `/health` | Report server health, version, ML artifact status, Groq readiness, Fact Check API status, transformer status, and supported domains. |

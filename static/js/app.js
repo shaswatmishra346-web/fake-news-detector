@@ -594,7 +594,7 @@
                 canvas.height = ch;
                 const ctx = canvas.getContext("2d");
 
-                const fractions = duration < 1.5 ? [0.2, 0.7] : [0.1, 0.35, 0.65, 0.9];
+                const fractions = duration < 1.5 ? [0.2, 0.7] : [0.15, 0.5, 0.85];
                 const frames = [];
 
                 const seekTo = (time) => new Promise((resSeek) => {

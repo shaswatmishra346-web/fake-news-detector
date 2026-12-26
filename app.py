@@ -1157,7 +1157,7 @@ def health_check():
     return jsonify({
         "status": "healthy" if engine_mode != "unavailable" else "degraded",
         "timestamp": time.time(),
-        "version": "2.3.0",
+        "version": "2.3.1",
         "ml_model_loaded": ml_ready,
         "groq_configured": groq_ready,
         "vision_configured": groq_ready,

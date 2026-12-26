@@ -26,12 +26,12 @@ import requests
 logger = logging.getLogger("verascope.media")
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
-FALLBACK_VISION_MODELS = ["meta-llama/llama-4-maverick-17b-128e-instruct"]
+DEFAULT_VISION_MODEL = "qwen/qwen3.8-27b"
+FALLBACK_VISION_MODELS = ["meta-llama/llama-4-scout-17b-16e-instruct"]
 PLACEHOLDER_KEY = "your_groq_api_key_here"
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"}
-MAX_FRAMES = 4
+MAX_FRAMES = 3
 MAX_SINGLE_IMAGE_BYTES = 3_500_000  # 3.5 MB decoded cap per image
 
 _EDITING_SOFTWARE_RE = re.compile(
@@ -258,6 +258,16 @@ def analyze_media_with_vision(
     last_note = "Vision analysis service is temporarily unreachable."
 
     for model_name in _vision_model_candidates(primary):
+        body = {
+            "model": model_name,
+            "messages": [{"role": "user", "content": content_parts}],
+            "temperature": 0.2,
+            "max_tokens": 1100,
+            "response_format": {"type": "json_object"},
+        }
+        if "qwen" in model_name.lower() or "gpt-oss" in model_name.lower():
+            body["reasoning_effort"] = "low"
+
         try:
             resp = requests.post(
                 GROQ_API_URL,
@@ -265,13 +275,7 @@ def analyze_media_with_vision(
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": model_name,
-                    "messages": [{"role": "user", "content": content_parts}],
-                    "temperature": 0.2,
-                    "max_tokens": 750,
-                    "response_format": {"type": "json_object"},
-                },
+                json=body,
                 timeout=30,
             )
             if resp.status_code == 401:
